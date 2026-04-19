@@ -23,6 +23,7 @@ python -m uvicorn ai_quant.api.main:app --reload
 - Modular Python package for data access, signals, backtesting, execution, and risk
 - Opinionated project layout that keeps AI in the research loop instead of direct discretionary trading
 - Local-first development setup with `uvicorn` and environment-based configuration
+- Change history recorded in [CHANGELOG.md](/Users/liushihao/Downloads/Projects/personal-ai-quant-platform/CHANGELOG.md)
 
 ## Suggested development path
 

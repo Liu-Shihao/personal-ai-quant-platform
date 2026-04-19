@@ -9,6 +9,9 @@ class Settings(BaseSettings):
     app_env: str = Field(default="local")
     app_host: str = Field(default="127.0.0.1")
     app_port: int = Field(default=8000)
+    app_timezone: str = Field(default="Asia/Shanghai")
+    startup_sync_if_stale: bool = Field(default=True)
+    stale_after_days: int = Field(default=3)
 
     market: str = Field(default="CN_A")
     default_cash: float = Field(default=100000.0)

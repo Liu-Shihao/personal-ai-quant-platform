@@ -1,1290 +1,1649 @@
-const usd = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  maximumFractionDigits: 2,
-});
-
 const cny = new Intl.NumberFormat("zh-CN", {
   style: "currency",
   currency: "CNY",
   maximumFractionDigits: 2,
 });
 
-const compact = new Intl.NumberFormat("en-US", {
-  notation: "compact",
-  maximumFractionDigits: 1,
+const integer = new Intl.NumberFormat("zh-CN", {
+  maximumFractionDigits: 0,
 });
 
-const pct = new Intl.NumberFormat("en-US", {
+const pct = new Intl.NumberFormat("zh-CN", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
 
-const shortDateFormatter = new Intl.DateTimeFormat("zh-CN", {
-  month: "2-digit",
-  day: "2-digit",
-});
-
-const fullDateFormatter = new Intl.DateTimeFormat("zh-CN", {
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
-
-const marketCards = [
-  { symbol: "SH000001", label: "上证指数", name: "上证指数", exchange: "SSE", value: "--", change: 0 },
-  { symbol: "SZ399001", label: "深证成指", name: "深证成指", exchange: "SZSE", value: "--", change: 0 },
-  { symbol: "SZ399006", label: "创业板指", name: "创业板指", exchange: "SZSE", value: "--", change: 0 },
-  { label: "军工热度", value: "87.6", change: 3.48 },
-  { label: "量化命中率", value: "61.8%", change: 0.93 },
-];
-
-const movingAveragePeriods = [5, 10, 20, 60];
-const movingAverageColors = ["#f0b90b", "#4ea1ff", "#ff9f43", "#b37feb"];
-
-const appState = {
+const state = {
+  dashboard: null,
+  selectedPage: "overview",
   selectedSymbol: "600118",
-  activeTab: "positions",
-  activeNav: "watchlist",
-  activePeriod: "time",
-  searchResults: [],
-  searchActiveIndex: -1,
-  hoverIndex: null,
-  chartPoints: [],
-  chartZoomWindow: {
-    time: 18,
-    day: 90,
-    week: 52,
-    month: 24,
+  selectedBars: [],
+  selectedIntradayBars: [],
+  chartFrame: "daily",
+  marketOverview: null,
+  strategies: null,
+  backtests: null,
+  execution: {
+    orders: null,
+    fills: null,
+    snapshots: null,
   },
-  realBars: new Map(),
+  risk: {
+    events: null,
+  },
+  settings: null,
+  research: {
+    notes: null,
+  },
+  monitor: {
+    jobs: null,
+    jobRuns: null,
+    staleData: null,
+    scheduler: null,
+  },
 };
 
-const zoomConfig = {
-  time: { min: 8, max: 18, step: 2, default: 18, label: "点" },
-  day: { min: 20, max: 180, step: 20, default: 90, label: "条" },
-  week: { min: 12, max: 104, step: 8, default: 52, label: "条" },
-  month: { min: 6, max: 60, step: 6, default: 24, label: "条" },
-};
+function formatMoney(value) {
+  return cny.format(Number(value || 0));
+}
 
 function formatPct(value) {
-  const sign = value > 0 ? "+" : "";
-  return `${sign}${pct.format(value)}%`;
+  const number = Number(value || 0);
+  const sign = number > 0 ? "+" : "";
+  return `${sign}${pct.format(number)}%`;
 }
 
 function trendClass(value) {
-  return value >= 0 ? "positive" : "negative";
-}
-
-function signalClass(signal) {
-  return signal.toLowerCase();
-}
-
-function money(stock, value) {
-  return stock.exchange === "SSE" || stock.exchange === "SZSE" ? cny.format(value) : usd.format(value);
-}
-
-function createIndexStock(symbol, name, exchange) {
-  return {
-    symbol,
-    name,
-    exchange,
-    price: 0,
-    changePct: 0,
-    turnover: 0,
-    strategy: "指数观察",
-    signal: "WATCH",
-    marketCap: "--",
-    thesis: `${name} 指数主图。`,
-    candles: [],
-    signals: [{ title: "指数跟踪", signal: "WATCH", body: `用于观察 ${name} 的趋势与量价结构。` }],
-  };
-}
-
-const data = {
-  stocks: [
-    createIndexStock("SH000001", "上证指数", "SSE"),
-    createIndexStock("SZ399001", "深证成指", "SZSE"),
-    createIndexStock("SZ399006", "创业板指", "SZSE"),
-  ],
-  watchlist: [],
-  positions: [],
-  orders: [
-    { time: "09:35", symbol: "600118", side: "BUY", qty: 300, status: "Filled" },
-    { time: "10:08", symbol: "NVDA", side: "SELL", qty: 20, status: "Partial" },
-    { time: "10:42", symbol: "AAPL", side: "BUY", qty: 50, status: "Queued" },
-  ],
-  strategies: [],
-  news: [
-    { title: "中国卫星近期成交活跃，军工链热度回升", body: "更适合做观察池核心标的，而不是在首页塞过多二级模块。" },
-    { title: "量化平台首页设计应优先服务交易决策", body: "打开第一屏先看到图和报价，再做持仓、委托、策略切换，认知负担更低。" },
-  ],
-  assistant: {
-    summary: "正常的量化交易平台首页，核心不是堆功能，而是让用户第一眼就看到主图、标的状态和下一步动作。",
-    bullets: [
-      "主 K 线必须在第一屏中间位置。",
-      "自选股和交易面板应与主图同屏。",
-      "持仓、委托、策略、资讯应通过 tab 切换，不应全部展开。",
-    ],
-    risk: "当前设计已收敛成终端式工作台结构，后续再逐步补更多专业功能，而不是继续往首页堆卡片。",
-  },
-};
-
-function currentStock() {
-  return data.stocks.find((item) => item.symbol === appState.selectedSymbol) ?? data.stocks[0];
-}
-
-function ensureStockEntry(symbol, fallback = {}) {
-  const existing = data.stocks.find((item) => item.symbol === symbol);
-  if (existing) {
-    return existing;
+  const number = Number(value || 0);
+  if (number > 0) {
+    return "positive";
   }
-
-  const created = {
-    symbol,
-    name: fallback.name ?? symbol,
-    exchange: fallback.exchange ?? "SSE",
-    price: 0,
-    changePct: 0,
-    turnover: 0,
-    strategy: fallback.strategy ?? "指数观察",
-    signal: "WATCH",
-    marketCap: "--",
-    thesis: `${fallback.name ?? symbol} 图表观察。`,
-    candles: fallback.candles ?? [],
-    signals: [{ title: "图表观察", signal: "WATCH", body: `跟踪 ${fallback.name ?? symbol} 的走势变化。` }],
-  };
-  data.stocks.unshift(created);
-  return created;
-}
-
-function applyWorkspacePayload(payload) {
-  data.watchlist = payload.watchlist ?? [];
-  data.positions = (payload.positions ?? []).map((item) => ({
-    ...item,
-    quantity: Number(item.quantity),
-    cost: Number(item.cost),
-  }));
-  data.strategies = payload.strategies ?? [];
-
-  data.watchlist.forEach((item) => {
-    const stock = ensureStockEntry(item.symbol, {
-      name: item.name,
-      exchange: item.exchange,
-      strategy: item.strategy,
-      candles: [],
-    });
-    stock.name = item.name;
-    stock.exchange = item.exchange;
-    stock.strategy = item.strategy;
-  });
-
-  data.positions.forEach((item) => {
-    const stock = ensureStockEntry(item.symbol, {
-      name: item.name,
-      exchange: item.exchange,
-      strategy: "持仓股",
-      candles: [],
-    });
-    stock.name = item.name;
-    stock.exchange = item.exchange;
-  });
-
-  if (!data.watchlist.some((item) => item.symbol === appState.selectedSymbol) && data.watchlist.length > 0) {
-    appState.selectedSymbol = data.watchlist[0].symbol;
+  if (number < 0) {
+    return "negative";
   }
+  return "neutral";
 }
 
-function parseChartDate(value) {
-  return new Date(value.length <= 10 ? `${value}T00:00:00` : value);
+function pillClass(value) {
+  return String(value || "watch").toLowerCase();
 }
 
-function formatAxisDate(value, mode) {
-  const date = parseChartDate(value);
-  if (mode === "month") {
-    return `${date.getFullYear()}/${String(date.getMonth() + 1).padStart(2, "0")}`;
-  }
-  if (mode === "week") {
-    return shortDateFormatter.format(date);
-  }
-  return shortDateFormatter.format(date);
-}
-
-function formatFullDate(value) {
-  return fullDateFormatter.format(parseChartDate(value));
-}
-
-function mondayOf(date) {
-  const copy = new Date(date);
-  const day = copy.getDay() || 7;
-  copy.setDate(copy.getDate() - day + 1);
-  copy.setHours(0, 0, 0, 0);
-  return copy;
-}
-
-function aggregateCandles(candles, period) {
-  const groups = new Map();
-
-  candles.forEach((candle) => {
-    const date = parseChartDate(candle.date);
-    const groupKey =
-      period === "week"
-        ? mondayOf(date).toISOString().slice(0, 10)
-        : `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-
-    if (!groups.has(groupKey)) {
-      groups.set(groupKey, {
-        date: candle.date,
-        open: candle.open,
-        high: candle.high,
-        low: candle.low,
-        close: candle.close,
-        volume: candle.volume,
-      });
-      return;
-    }
-
-    const current = groups.get(groupKey);
-    current.high = Math.max(current.high, candle.high);
-    current.low = Math.min(current.low, candle.low);
-    current.close = candle.close;
-    current.date = candle.date;
-    current.volume += candle.volume;
-  });
-
-  return Array.from(groups.values());
-}
-
-function buildIntradaySeries(candles) {
-  const latest = candles[candles.length - 1];
-  const previous = candles[candles.length - 2] ?? latest;
-  const times = [
-    "09:30", "09:45", "10:00", "10:15", "10:30", "10:45", "11:00", "11:15", "11:30",
-    "13:00", "13:15", "13:30", "13:45", "14:00", "14:15", "14:30", "14:45", "15:00",
-  ];
-  const span = Math.max(latest.high - latest.low, Math.abs(latest.close - latest.open), 0.6);
-  const floor = latest.low;
-  const ceil = latest.high;
-
-  const points = times.map((time, index) => {
-    const progress = index / Math.max(times.length - 1, 1);
-    const drift = latest.open + (latest.close - latest.open) * progress;
-    const wave = (Math.sin(index / 1.7) * 0.22 + Math.cos(index / 2.3) * 0.14) * span;
-    let price = drift + wave;
-
-    if (index === 0) {
-      price = latest.open;
-    } else if (index === times.length - 1) {
-      price = latest.close;
-    } else {
-      price = Math.max(floor, Math.min(ceil, price));
-    }
-
-    return {
-      date: latest.date,
-      time,
-      price: Number(price.toFixed(2)),
-    };
-  });
-
-  let total = 0;
-  return points.map((point, index) => {
-    total += point.price;
-    const volumeWeight = 0.7 + Math.sin((index / Math.max(points.length - 1, 1)) * Math.PI) * 0.9;
-    return {
-      ...point,
-      avgPrice: Number((total / (index + 1)).toFixed(2)),
-      volume: Math.round((latest.volume / points.length) * volumeWeight),
-      previousClose: previous.close,
-    };
-  });
-}
-
-function activeCandlesFor(stock) {
-  const source = appState.realBars.get(stock.symbol) ?? stock.candles;
-  if (!Array.isArray(source) || source.length === 0) {
-    return [];
-  }
-  if (appState.activePeriod === "week") {
-    return aggregateCandles(source, "week");
-  }
-  if (appState.activePeriod === "month") {
-    return aggregateCandles(source, "month");
-  }
-  return source;
-}
-
-function visibleWindowSize(period, total) {
-  const config = zoomConfig[period];
-  const requested = appState.chartZoomWindow[period] ?? config.default;
-  if (total <= config.min) {
-    return total;
-  }
-  return Math.max(config.min, Math.min(total, requested));
-}
-
-function visibleChartItems(items, period) {
-  return items.slice(-visibleWindowSize(period, items.length));
-}
-
-function chartModelFor(stock) {
-  const candles = activeCandlesFor(stock);
-  if (!candles.length) {
-    return null;
-  }
-  if (appState.activePeriod === "time") {
-    const points = visibleChartItems(buildIntradaySeries(candles), "time");
-    return {
-      mode: "time",
-      items: points,
-      latest: points[points.length - 1],
-      previousClose: points[0]?.previousClose ?? points[points.length - 1]?.price ?? 0,
-    };
-  }
-
-  const visibleCount = visibleWindowSize(appState.activePeriod, candles.length);
-  const trimmed = candles.slice(-visibleCount);
-  const movingAverages = movingAveragePeriods.map((period) => ({
-    period,
-    values: movingAverage(candles, period).slice(-visibleCount),
-  }));
-
-  return {
-    mode: "candle",
-    items: trimmed,
-    movingAverages,
-    latest: trimmed[trimmed.length - 1],
-    previousClose: trimmed[trimmed.length - 2]?.close ?? trimmed[trimmed.length - 1]?.open ?? 0,
-  };
-}
-
-function linePath(values, width, height, padding, min, max) {
-  const range = max - min || 1;
-  return values
-    .map((value, index) => {
-      const x = padding + (index * (width - padding * 2)) / Math.max(values.length - 1, 1);
-      const y = height - padding - ((value - min) / range) * (height - padding * 2);
-      return `${index === 0 ? "M" : "L"} ${x.toFixed(2)} ${y.toFixed(2)}`;
-    })
-    .join(" ");
-}
-
-function coordinatePath(values, xFor, yFor) {
-  return values
-    .map((value, index) => `${index === 0 ? "M" : "L"} ${xFor(index).toFixed(2)} ${yFor(value).toFixed(2)}`)
-    .join(" ");
-}
-
-function movingAverage(candles, period) {
-  return candles.map((item, index) => {
-    const slice = candles.slice(Math.max(0, index - period + 1), index + 1);
-    const sum = slice.reduce((total, candle) => total + candle.close, 0);
-    return sum / slice.length;
-  });
-}
-
-function renderMarketStrip() {
-  document.getElementById("market-strip").innerHTML = marketCards
-    .map(
-      (item) => `
-        <article class="${item.symbol === appState.selectedSymbol ? "active" : ""} ${item.symbol ? "market-card" : ""}" ${item.symbol ? `data-symbol="${item.symbol}"` : ""}>
-          <div class="eyebrow">${item.label}</div>
-          <strong>${item.value}</strong>
-          <div class="${trendClass(item.change)}">${formatPct(item.change)}</div>
-        </article>
-      `,
-    )
-    .join("");
-}
-
-function renderSidebarNav() {
-  document.querySelectorAll(".sidebar-menu-item").forEach((button) => {
-    button.classList.toggle("active", button.dataset.nav === appState.activeNav);
-  });
-}
-
-function renderSidePanel() {
-  const eyebrowByNav = {
-    watchlist: "Watchlist",
-    positions: "Positions",
-    strategies: "Strategies",
-    indices: "Indices",
-  };
-  const titleByNav = {
-    watchlist: "自选股",
-    positions: "持仓股",
-    strategies: "策略",
-    indices: "指数监控",
-  };
-
-  document.getElementById("side-panel-eyebrow").textContent = eyebrowByNav[appState.activeNav];
-  document.getElementById("side-panel-title").textContent = titleByNav[appState.activeNav];
-
-  let html = "";
-  if (appState.activeNav === "watchlist") {
-    html = data.watchlist
-      .map((item) => {
-        const stock = ensureStockEntry(item.symbol, item);
-        return `
-          <article class="watch-item with-action ${stock.symbol === appState.selectedSymbol ? "active" : ""}" data-symbol="${stock.symbol}">
-            <button class="watch-item-main" data-symbol="${stock.symbol}" type="button">
-              <div>
-                <div class="watch-name">${stock.name} · ${stock.symbol}</div>
-                <div class="watch-sub">${stock.strategy || "自选观察"}</div>
-              </div>
-              <div class="watch-right">
-                <strong>${money(stock, stock.price)}</strong>
-                <div class="${trendClass(stock.changePct)}">${formatPct(stock.changePct)}</div>
-              </div>
-            </button>
-            <button class="watch-delete" data-delete-symbol="${stock.symbol}" type="button" aria-label="删除自选股">×</button>
-          </article>
-        `;
-      })
-      .join("");
-  } else if (appState.activeNav === "positions") {
-    html = data.positions
-      .map((item) => {
-        const stock = ensureStockEntry(item.symbol, item);
-        const pnl = (stock.price - item.cost) * item.quantity;
-        return `
-          <button class="watch-item ${stock.symbol === appState.selectedSymbol ? "active" : ""}" data-symbol="${stock.symbol}" type="button">
-            <div>
-              <div class="watch-name">${item.name} · ${stock.symbol}</div>
-              <div class="watch-sub">持仓 ${item.quantity} 股 · 成本 ${money(stock, item.cost)}</div>
-            </div>
-            <div class="watch-right">
-              <strong>${money(stock, stock.price)}</strong>
-              <div class="${trendClass(pnl)}">${money(stock, pnl)}</div>
-            </div>
-          </button>
-        `;
-      })
-      .join("");
-  } else if (appState.activeNav === "strategies") {
-    html = data.strategies
-      .map(
-        (item) => `
-          <article class="strategy-card">
-            <div class="panel-header">
-              <strong>${item.name}</strong>
-              <span class="signal-chip ${signalClass(item.signal)}">${item.signal}</span>
-            </div>
-            <p>${item.body}</p>
-          </article>
-        `,
-      )
-      .join("");
-  } else {
-    html = marketCards
-      .filter((item) => item.symbol)
-      .map(
-        (item) => `
-          <button class="watch-item ${item.symbol === appState.selectedSymbol ? "active" : ""}" data-symbol="${item.symbol}" type="button">
-            <div>
-              <div class="watch-name">${item.label}</div>
-              <div class="watch-sub">${item.symbol}</div>
-            </div>
-            <div class="watch-right">
-              <strong>${item.value}</strong>
-              <div class="${trendClass(item.change)}">${formatPct(item.change)}</div>
-            </div>
-          </button>
-        `,
-      )
-      .join("");
-  }
-
-  document.getElementById("watchlist").innerHTML = html || '<div class="watch-meta">暂无数据</div>';
-}
-
-function renderHeader() {
-  const stock = currentStock();
-  document.getElementById("selected-symbol-name").textContent = `${stock.name} · ${stock.symbol}`;
-  document.getElementById("selected-exchange").textContent = stock.exchange;
-  document.getElementById("selected-price").textContent = money(stock, stock.price);
-  document.getElementById("selected-change").textContent = formatPct(stock.changePct);
-  document.getElementById("selected-change").className = `headline-change ${trendClass(stock.changePct)}`;
-}
-
-function renderPositions() {
-  document.getElementById("positions-body").innerHTML = data.positions
-    .map((item) => {
-      const related = data.stocks.find((stock) => stock.symbol === item.symbol) ?? currentStock();
-      const pnl = (related.price - item.cost) * item.quantity;
-      return `
-        <tr>
-          <td>${item.symbol}</td>
-          <td>${item.quantity}</td>
-          <td>${money(related, item.cost)}</td>
-          <td>${money(related, related.price)}</td>
-          <td class="${trendClass(pnl)}">${money(related, pnl)}</td>
-        </tr>
-      `;
-    })
-    .join("");
-}
-
-function renderOrders() {
-  document.getElementById("orders-body").innerHTML = data.orders
-    .map(
-      (item) => `
-        <tr>
-          <td>${item.time}</td>
-          <td>${item.symbol}</td>
-          <td class="${item.side === "BUY" ? "positive" : "negative"}">${item.side}</td>
-          <td>${item.qty}</td>
-          <td>${item.status}</td>
-        </tr>
-      `,
-    )
-    .join("");
-}
-
-function renderStrategies() {
-  document.getElementById("strategy-list").innerHTML = data.strategies
-    .map(
-      (item) => `
-        <article class="strategy-card">
-          <div class="panel-header">
-            <strong>${item.name}</strong>
-            <span class="signal-chip ${signalClass(item.signal)}">${item.signal}</span>
-          </div>
-          <p>${item.body}</p>
-        </article>
-      `,
-    )
-    .join("");
-}
-
-function renderNews() {
-  document.getElementById("news-list").innerHTML = data.news
-    .map(
-      (item) => `
-        <article class="news-card">
-          <strong>${item.title}</strong>
-          <p>${item.body}</p>
-        </article>
-      `,
-    )
-    .join("");
-
-  document.getElementById("assistant-summary").textContent = data.assistant.summary;
-  document.getElementById("assistant-list").innerHTML = data.assistant.bullets
-    .map((item) => `<li>${item}</li>`)
-    .join("");
-  document.getElementById("risk-box").textContent = data.assistant.risk;
-}
-
-function renderTabs() {
-  document.querySelectorAll(".tab-button").forEach((button) => {
-    button.classList.toggle("active", button.dataset.tab === appState.activeTab);
-  });
-  document.querySelectorAll(".tab-panel").forEach((panel) => {
-    panel.classList.toggle("active", panel.id === `tab-${appState.activeTab}`);
-  });
-}
-
-function renderPeriodTabs() {
-  document.querySelectorAll(".period-button").forEach((button) => {
-    button.classList.toggle("active", button.dataset.period === appState.activePeriod);
-  });
-}
-
-function renderZoomIndicator() {
-  const indicator = document.getElementById("chart-zoom-indicator");
-  const config = zoomConfig[appState.activePeriod];
-  const count = appState.chartPoints.length || appState.chartZoomWindow[appState.activePeriod];
-  indicator.textContent = `显示 ${count} ${config.label}`;
-}
-
-function updateChartZoom(action) {
-  const period = appState.activePeriod;
-  const config = zoomConfig[period];
-  const current = appState.chartZoomWindow[period];
-  if (action === "reset") {
-    appState.chartZoomWindow[period] = config.default;
-  } else if (action === "in") {
-    appState.chartZoomWindow[period] = Math.max(config.min, current - config.step);
-  } else if (action === "out") {
-    appState.chartZoomWindow[period] = Math.min(config.max, current + config.step);
-  }
-  appState.hoverIndex = null;
-  render();
-}
-
-function renderChart() {
-  const stock = currentStock();
-  const model = chartModelFor(stock);
-  const emptyState = document.getElementById("chart-empty-state");
-  const tooltip = document.getElementById("chart-tooltip");
-  if (!model || model.items.length === 0) {
-    appState.chartPoints = [];
-    document.getElementById("candles-chart").innerHTML = "";
-    document.getElementById("volume-chart").innerHTML = "";
-    document.getElementById("chart-metrics").innerHTML = '<article class="metric-box"><div class="eyebrow">K线</div><strong>暂无真实数据</strong></article>';
-    document.getElementById("chart-zoom-indicator").textContent = "暂无数据";
-    emptyState.hidden = false;
-    tooltip.hidden = true;
-    return;
-  }
-
-  emptyState.hidden = true;
-  const items = model.items;
-  appState.chartPoints = items;
-  renderZoomIndicator();
-
-  const width = 960;
-  const height = 420;
-  const volumeHeight = 120;
-  const padding = { top: 22, right: 72, bottom: 34, left: 20 };
-  const volumePadding = { top: 10, right: 72, bottom: 18, left: 20 };
-  const prices =
-    model.mode === "time"
-      ? items.flatMap((item) => [item.price, item.avgPrice])
-      : items.flatMap((item) => [item.high, item.low]);
-  const min = Math.min(...prices) * 0.992;
-  const max = Math.max(...prices) * 1.008;
-  const range = max - min || 1;
-  const chartWidth = width - padding.left - padding.right;
-  const volumeWidth = width - volumePadding.left - volumePadding.right;
-  const slots = Math.max(items.length - 1, 1);
-  const xFor = (index) => padding.left + (chartWidth * index) / slots;
-  const xForVolume = (index) => volumePadding.left + (volumeWidth * index) / slots;
-  const yFor = (value) => height - padding.bottom - ((value - min) / range) * (height - padding.top - padding.bottom);
-  const hoverIndex =
-    appState.hoverIndex == null ? null : Math.max(0, Math.min(items.length - 1, appState.hoverIndex));
-  const hovered = hoverIndex == null ? null : items[hoverIndex];
-
-  const gridLines = [0, 0.25, 0.5, 0.75, 1]
-    .map((step) => {
-      const y = padding.top + step * (height - padding.top - padding.bottom);
-      const price = max - step * range;
-      return `
-        <line x1="${padding.left}" y1="${y}" x2="${width - padding.right}" y2="${y}" stroke="rgba(255,255,255,0.08)" stroke-width="1" />
-        <text x="${width - padding.right + 10}" y="${y + 4}" fill="rgba(255,255,255,0.72)" font-size="11">${price.toFixed(2)}</text>
-      `;
-    })
-    .join("");
-
-  const axisLabels = Array.from({ length: Math.min(6, items.length) }, (_, labelIndex) => {
-    const index = Math.round((labelIndex * (items.length - 1)) / Math.max(Math.min(6, items.length) - 1, 1));
-    const item = items[index];
-    const label = model.mode === "time" ? item.time : formatAxisDate(item.date, appState.activePeriod);
-    return `<text x="${xFor(index)}" y="${height - 10}" text-anchor="middle" fill="rgba(255,255,255,0.56)" font-size="11">${label}</text>`;
-  }).join("");
-
-  let priceLayer = "";
-  let volumeColorFor = () => "rgba(246,70,93,0.72)";
-
-  if (model.mode === "time") {
-    const lineValues = items.map((item) => item.price);
-    const avgValues = items.map((item) => item.avgPrice);
-    const areaPath = `${coordinatePath(lineValues, xFor, yFor)} L ${xFor(items.length - 1)} ${height - padding.bottom} L ${xFor(0)} ${height - padding.bottom} Z`;
-    priceLayer = `
-      <path d="${areaPath}" fill="rgba(246,70,93,0.14)" />
-      <path d="${coordinatePath(lineValues, xFor, yFor)}" fill="none" stroke="#f6465d" stroke-width="2.6" />
-      <path d="${coordinatePath(avgValues, xFor, yFor)}" fill="none" stroke="#f0b90b" stroke-width="1.8" stroke-dasharray="6 4" />
-    `;
-    volumeColorFor = (item, index) => {
-      const previous = items[index - 1]?.price ?? item.previousClose;
-      return item.price >= previous ? "rgba(246,70,93,0.72)" : "rgba(14,203,129,0.72)";
-    };
-  } else {
-    const candleWidth = Math.max((chartWidth / Math.max(items.length, 1)) * 0.58, 3);
-    priceLayer = items
-      .map((item, index) => {
-        const x = xFor(index);
-        const rise = item.close >= item.open;
-        const color = rise ? "#f6465d" : "#0ecb81";
-        const top = yFor(Math.max(item.open, item.close));
-        const bottom = yFor(Math.min(item.open, item.close));
-        const bodyHeight = Math.max(3, bottom - top);
-        return `
-          <g>
-            <line x1="${x}" y1="${yFor(item.high)}" x2="${x}" y2="${yFor(item.low)}" stroke="${color}" stroke-width="1.3" />
-            <rect x="${x - candleWidth / 2}" y="${top}" width="${candleWidth}" height="${bodyHeight}" rx="1.5" fill="${color}" />
-          </g>
-        `;
-      })
-      .join("");
-
-    priceLayer += model.movingAverages
-      .map(
-        (series, index) => `
-          <path
-            d="${coordinatePath(series.values, xFor, yFor)}"
-            fill="none"
-            stroke="${movingAverageColors[index]}"
-            stroke-width="${index < 2 ? 2 : 1.6}"
-          />
-        `,
-      )
-      .join("");
-    volumeColorFor = (item) => (item.close >= item.open ? "rgba(246,70,93,0.72)" : "rgba(14,203,129,0.72)");
-  }
-
-  const crosshair = hovered
-    ? `
-      <line x1="${xFor(hoverIndex)}" y1="${padding.top}" x2="${xFor(hoverIndex)}" y2="${height - padding.bottom}" stroke="rgba(255,255,255,0.24)" stroke-width="1" stroke-dasharray="5 5" />
-      <line x1="${padding.left}" y1="${yFor(model.mode === "time" ? hovered.price : hovered.close)}" x2="${width - padding.right}" y2="${yFor(model.mode === "time" ? hovered.price : hovered.close)}" stroke="rgba(255,255,255,0.2)" stroke-width="1" stroke-dasharray="5 5" />
-    `
-    : "";
-
-  document.getElementById("candles-chart").innerHTML = `
-    ${gridLines}
-    ${priceLayer}
-    ${crosshair}
-    ${axisLabels}
-  `;
-
-  const maxVolume = Math.max(...items.map((item) => item.volume), 1);
-  const volumeBars = items
-    .map((item, index) => {
-      const barWidth = Math.max((volumeWidth / Math.max(items.length, 1)) * 0.58, 3);
-      const x = xForVolume(index) - barWidth / 2;
-      const barHeight = (item.volume / maxVolume) * (volumeHeight - volumePadding.top - volumePadding.bottom);
-      return `
-        <rect
-          x="${x}"
-          y="${volumeHeight - volumePadding.bottom - barHeight}"
-          width="${barWidth}"
-          height="${barHeight}"
-          rx="1.5"
-          fill="${volumeColorFor(item, index)}"
-        />
-      `;
-    })
-    .join("");
-
-  const volumeCrosshair = hovered
-    ? `<line x1="${xForVolume(hoverIndex)}" y1="${volumePadding.top}" x2="${xForVolume(hoverIndex)}" y2="${volumeHeight - volumePadding.bottom}" stroke="rgba(255,255,255,0.18)" stroke-width="1" stroke-dasharray="5 5" />`
-    : "";
-
-  document.getElementById("volume-chart").innerHTML = `
-    ${volumeBars}
-    ${volumeCrosshair}
-  `;
-
-  const latest = model.latest;
-  const previousClose = model.previousClose || latest.close || latest.price;
-  const high = model.mode === "time" ? Math.max(...items.map((item) => item.price)) : latest.high;
-  const low = model.mode === "time" ? Math.min(...items.map((item) => item.price)) : latest.low;
-  const open = model.mode === "time" ? items[0].price : latest.open;
-  const close = model.mode === "time" ? latest.price : latest.close;
-  const changePct = previousClose ? ((close / previousClose) - 1) * 100 : 0;
-  const metricRows = [
-    ["开盘", money(stock, open)],
-    ["最高 / 最低", `${money(stock, high)} / ${money(stock, low)}`],
-    ["涨跌幅", formatPct(changePct)],
-    ["成交量", compact.format(latest.volume)],
-  ];
-  if (model.mode === "candle") {
-    model.movingAverages.forEach((series, index) => {
-      const value = series.values[series.values.length - 1];
-      metricRows.push([`MA${series.period}`, value ? money(stock, value) : "--", movingAverageColors[index]]);
-    });
-  }
-  document.getElementById("chart-metrics").innerHTML = metricRows
-    .map(
-      ([label, value, color], index) => `
-        <article class="metric-box">
-          <div class="eyebrow">${label}</div>
-          <strong class="${index === 2 ? trendClass(changePct) : ""}" ${color ? `style="color:${color}"` : ""}>${value}</strong>
-        </article>
-      `,
-    )
-    .join("");
-
-  if (!hovered) {
-    tooltip.hidden = true;
-    return;
-  }
-
-  const chartFrame = tooltip.parentElement;
-  const frameWidth = chartFrame.clientWidth;
-  const frameHeight = chartFrame.clientHeight;
-  const innerWidth = frameWidth - 24;
-  const innerHeight = frameHeight - 24;
-  const plotWidth = width - padding.left - padding.right;
-  const plotHeight = height - padding.top - padding.bottom;
-  const cursorX = 12 + (((xFor(hoverIndex) - padding.left) / plotWidth) * innerWidth);
-  const cursorY =
-    12 +
-    ((((model.mode === "time" ? yFor(hovered.price) : yFor(hovered.close)) - padding.top) / plotHeight) *
-      innerHeight);
-  const tooltipLeft = Math.min(Math.max(cursorX + 18, 16), frameWidth - 190);
-  const tooltipTop = Math.min(Math.max(cursorY - 66, 16), frameHeight - 104);
-  tooltip.style.left = `${tooltipLeft}px`;
-  tooltip.style.top = `${tooltipTop}px`;
-  tooltip.hidden = false;
-  tooltip.innerHTML =
-    model.mode === "time"
-      ? `
-          <strong>${formatFullDate(hovered.date)} ${hovered.time}</strong>
-          <span>价格 ${money(stock, hovered.price)}</span>
-          <span>均价 ${money(stock, hovered.avgPrice)}</span>
-          <span class="${trendClass(((hovered.price / hovered.previousClose) - 1) * 100)}">涨跌 ${formatPct(((hovered.price / hovered.previousClose) - 1) * 100)}</span>
-        `
-      : `
-          <strong>${formatFullDate(hovered.date)}</strong>
-          <span>开 ${money(stock, hovered.open)} 高 ${money(stock, hovered.high)}</span>
-          <span>低 ${money(stock, hovered.low)} 收 ${money(stock, hovered.close)}</span>
-          <span>成交量 ${compact.format(hovered.volume)}</span>
-        `;
-}
-
-function canSyncSymbol(symbol) {
-  const normalized = symbol.toUpperCase();
-  return /^\d+$/.test(normalized) || /^(SH|SZ)\d{6}$/.test(normalized);
-}
-
-async function hydrateRealBars(symbol, options = {}) {
-  const { autoSyncOnMissing = true } = options;
+async function fetchJson(url) {
   try {
-    const response = await fetch(`/api/stocks/${symbol}/bars?limit=260`);
+    const response = await fetch(url);
     if (!response.ok) {
-      if (response.status === 404 && autoSyncOnMissing && canSyncSymbol(symbol)) {
-        const syncResult = await syncSymbolData(symbol);
-        if (syncResult?.synced) {
-          await hydrateRealBars(symbol, { autoSyncOnMissing: false });
-          return;
-        }
-      }
-      clearRealBars(symbol);
-      return;
-    }
-    const payload = await response.json();
-    const marketCard = marketCards.find((item) => item.symbol === symbol);
-    const stock = ensureStockEntry(symbol, {
-      name: marketCard?.name ?? symbol,
-      exchange: payload.currency === "CNY" ? (symbol.startsWith("SZ") ? "SZSE" : "SSE") : "NASDAQ",
-    });
-    const bars = payload.bars.map((item) => ({
-      date: item.timestamp.slice(0, 10),
-      open: item.open,
-      high: item.high,
-      low: item.low,
-      close: item.close,
-      volume: item.volume,
-    }));
-    appState.realBars.set(symbol, bars);
-    stock.price = payload.summary.latest_close;
-    stock.changePct = payload.summary.change_pct;
-    stock.turnover = Number((payload.summary.latest_volume / 10000000).toFixed(2));
-    stock.candles = bars;
-  } catch (error) {
-    console.error("failed to load real bars", error);
-    clearRealBars(symbol);
-  }
-}
-
-async function hydrateMarketOverview() {
-  try {
-    const response = await fetch("/api/market-overview");
-    if (!response.ok) {
-      return;
-    }
-    const payload = await response.json();
-    payload.items.forEach((item, index) => {
-      if (marketCards[index]) {
-        marketCards[index] = {
-          ...marketCards[index],
-          label: item.label,
-          value: item.close.toLocaleString("zh-CN"),
-          change: item.change_pct,
-        };
-      }
-      const stock = ensureStockEntry(item.symbol, {
-        name: item.label,
-        exchange: item.symbol.startsWith("SZ") ? "SZSE" : "SSE",
-        strategy: "指数观察",
-      });
-      stock.name = item.label;
-      stock.price = item.close;
-      stock.changePct = item.change_pct;
-    });
-  } catch (error) {
-    console.error("failed to load market overview", error);
-  }
-}
-
-function render() {
-  renderSidebarNav();
-  renderMarketStrip();
-  renderSidePanel();
-  renderHeader();
-  renderPositions();
-  renderOrders();
-  renderStrategies();
-  renderNews();
-  renderTabs();
-  renderPeriodTabs();
-  renderChart();
-}
-
-async function hydrateWorkspace() {
-  try {
-    const response = await fetch("/api/workspace");
-    if (!response.ok) {
-      return;
-    }
-    applyWorkspacePayload(await response.json());
-  } catch (error) {
-    console.error("failed to load workspace", error);
-  }
-}
-
-function clearRealBars(symbol) {
-  appState.realBars.delete(symbol);
-  const stock = data.stocks.find((item) => item.symbol === symbol);
-  if (!stock) {
-    return;
-  }
-  stock.candles = [];
-  stock.price = 0;
-  stock.changePct = 0;
-  stock.turnover = 0;
-}
-
-async function addWatchlistSymbol(symbol, details = null) {
-  const normalized = symbol.toUpperCase();
-  const existing = data.stocks.find((item) => item.symbol === normalized);
-  const payload = {
-    symbol: normalized,
-    name: details?.name ?? existing?.name ?? normalized,
-    exchange: details?.exchange ?? existing?.exchange ?? (normalized.startsWith("6") || normalized.startsWith("0") ? "SSE" : "NASDAQ"),
-    strategy: existing?.strategy ?? "新加入观察",
-  };
-  const response = await fetch("/api/watchlist", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  if (!response.ok) {
-    throw new Error("failed to add watchlist symbol");
-  }
-  await hydrateWorkspace();
-}
-
-async function syncSymbolData(symbol) {
-  try {
-    const response = await fetch(`/api/stocks/${symbol}/sync`, { method: "POST" });
-    if (!response.ok) {
-      clearRealBars(symbol);
       return null;
     }
-    const payload = await response.json();
-    if (!payload.synced) {
-      clearRealBars(symbol);
-    }
-    return payload;
+    return await response.json();
   } catch (error) {
-    console.error("failed to sync symbol data", error);
-    clearRealBars(symbol);
     return null;
   }
 }
 
-async function deleteWatchlistSymbol(symbol) {
-  const response = await fetch(`/api/watchlist/${symbol}`, { method: "DELETE" });
-  if (!response.ok) {
-    throw new Error("failed to delete watchlist symbol");
-  }
-  await hydrateWorkspace();
-  if (appState.selectedSymbol === symbol && data.watchlist.length > 0) {
-    appState.selectedSymbol = data.watchlist[0].symbol;
-  } else if (data.watchlist.length === 0) {
-    appState.selectedSymbol = "SH000001";
-  }
+function frameLabel(frame) {
+  return (
+    {
+      intraday: "分时",
+      daily: "日线",
+      weekly: "周线",
+      monthly: "月线",
+    }[frame] ?? "日线"
+  );
 }
 
-function hideSuggestions() {
-  const box = document.getElementById("symbol-suggestions");
-  box.hidden = true;
-  box.innerHTML = "";
-  appState.searchResults = [];
-  appState.searchActiveIndex = -1;
+function aggregateBars(bars, frame) {
+  if (frame === "daily") {
+    return bars;
+  }
+  const buckets = new Map();
+  for (const item of bars) {
+    const date = new Date(item.timestamp);
+    const key =
+      frame === "weekly"
+        ? `${date.getUTCFullYear()}-W${Math.ceil((date.getUTCDate() + new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)).getUTCDay()) / 7)}-${date.getUTCMonth() + 1}`
+        : `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+    const existing = buckets.get(key);
+    if (!existing) {
+      buckets.set(key, { ...item });
+      continue;
+    }
+    existing.high = Math.max(Number(existing.high), Number(item.high));
+    existing.low = Math.min(Number(existing.low), Number(item.low));
+    existing.close = Number(item.close);
+    existing.volume = Number(existing.volume) + Number(item.volume);
+    existing.timestamp = item.timestamp;
+  }
+  return Array.from(buckets.values());
 }
 
-function renderSuggestions() {
-  const box = document.getElementById("symbol-suggestions");
-  if (!appState.searchResults.length) {
-    hideSuggestions();
-    return;
-  }
-  box.hidden = false;
-  box.innerHTML = appState.searchResults
+function movingAverageBars(bars, period) {
+  return bars.map((item, index) => {
+    if (index + 1 < period) {
+      return null;
+    }
+    const window = bars.slice(index + 1 - period, index + 1);
+    const total = window.reduce((sum, current) => sum + Number(current.close || 0), 0);
+    return total / period;
+  });
+}
+
+function formatDateTimeLabel(value) {
+  const date = new Date(value);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  return `${month}-${day} ${hours}:${minutes}`;
+}
+
+function currentMarketPage() {
+  return state.dashboard?.pages?.market ?? {};
+}
+
+function watchlistItems() {
+  return currentMarketPage().watchlist ?? [];
+}
+
+function selectedQuote() {
+  return watchlistItems().find((item) => item.symbol === state.selectedSymbol) ?? watchlistItems()[0] ?? null;
+}
+
+function setTopbar(copy) {
+  document.getElementById("topbar-eyebrow").textContent = copy.eyebrow;
+  document.getElementById("page-title").textContent = copy.title;
+  document.getElementById("page-subtitle").textContent = copy.subtitle;
+}
+
+function renderNav() {
+  const items = state.dashboard?.navigation ?? [];
+  document.getElementById("nav-list").innerHTML = items
     .map(
-      (item, index) => `
-        <button class="search-suggestion ${index === appState.searchActiveIndex ? "active" : ""}" data-suggestion-index="${index}" type="button">
-          <div>
-            <div class="search-suggestion-code">${item.symbol}</div>
-            <div class="search-suggestion-name">${item.name}</div>
-          </div>
-          <div class="search-suggestion-exchange">${item.exchange}</div>
+      (item) => `
+        <button class="nav-button ${item.id === state.selectedPage ? "active" : ""}" data-page="${item.id}" type="button">
+          <span>${item.label}</span>
+          <span class="badge">${item.id}</span>
         </button>
       `,
     )
     .join("");
 }
 
-async function searchSymbols(query) {
-  const trimmed = query.trim();
-  if (!trimmed) {
-    hideSuggestions();
+function renderMarketStrip() {
+  const cards =
+    state.marketOverview?.items?.map((item) => ({
+      name: item.label,
+      price: item.close,
+      change_pct: item.change_pct,
+      strategy_note: item.symbol,
+    })) ??
+    state.dashboard?.market_cards ??
+    [];
+  document.getElementById("market-strip").innerHTML = cards
+    .map(
+      (item) => `
+        <article class="market-card">
+          <p class="eyebrow">${item.name}</p>
+          <strong class="code">${typeof item.price === "number" ? formatMoney(item.price) : item.price}</strong>
+          <div class="trend ${trendClass(item.change_pct)}">${formatPct(item.change_pct)}</div>
+          <small class="muted">${item.strategy_note}</small>
+        </article>
+      `,
+    )
+    .join("");
+}
+
+function renderSidebarMeta() {
+  const settings = state.settings ?? state.dashboard?.pages?.settings ?? {};
+  document.getElementById("sidebar-mode").textContent = settings.paper_trading ? "PAPER ONLY" : "LIVE ENABLED";
+  document.getElementById("sidebar-dsn").textContent = settings.postgres_dsn ?? settings.dsn ?? "本地 PostgreSQL";
+}
+
+function renderSelectedSymbolCard() {
+  const quote = selectedQuote();
+  if (!quote) {
     return;
   }
-  try {
-    const response = await fetch(`/api/securities/search?q=${encodeURIComponent(trimmed)}&limit=8`);
+
+  document.getElementById("selected-symbol-title").textContent = `${quote.name} · ${quote.symbol}`;
+  document.getElementById("selected-exchange").textContent = quote.exchange;
+  document.getElementById("selected-price").textContent = formatMoney(quote.price);
+
+  const changeNode = document.getElementById("selected-change");
+  changeNode.textContent = formatPct(quote.change_pct);
+  changeNode.className = `trend ${trendClass(quote.change_pct)}`;
+
+  document.getElementById("symbol-facts").innerHTML = `
+    <div class="fact-grid two">
+      <div class="fact-item">
+        <p class="eyebrow">最新信号</p>
+        <strong class="pill ${pillClass(quote.signal)}">${quote.signal}</strong>
+      </div>
+      <div class="fact-item">
+        <p class="eyebrow">成交量</p>
+        <strong class="code">${integer.format(quote.volume)}</strong>
+      </div>
+      <div class="fact-item">
+        <p class="eyebrow">20 日高点</p>
+        <strong class="code">${quote.range_high}</strong>
+      </div>
+      <div class="fact-item">
+        <p class="eyebrow">20 日低点</p>
+        <strong class="code">${quote.range_low}</strong>
+      </div>
+    </div>
+  `;
+
+  const insight = currentMarketPage().insight ?? {};
+  const researchNotes = state.research.notes?.items ?? [];
+  const bullets =
+    researchNotes.length > 0
+      ? researchNotes.slice(0, 3).map((item) => item.summary || item.title || item.content)
+      : insight.bullets ?? [];
+  const summary = researchNotes[0]?.summary || insight.summary;
+  document.getElementById("insight-list").innerHTML = [
+    summary ? `<article class="note-card">${summary}</article>` : "",
+    ...bullets.map((item) => `<article class="note-card">${item}</article>`),
+  ].join("");
+}
+
+function renderEquityChart(points) {
+  if (!points.length) {
+    return '<div class="empty-state">暂无净值曲线</div>';
+  }
+
+  const width = 760;
+  const height = 220;
+  const padding = 16;
+  const values = points.map((item) => Number(item.equity));
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const range = max - min || 1;
+  const x = (index) => padding + (index * (width - padding * 2)) / Math.max(values.length - 1, 1);
+  const y = (value) => height - padding - ((value - min) / range) * (height - padding * 2);
+  const line = values
+    .map((value, index) => `${index === 0 ? "M" : "L"} ${x(index).toFixed(1)} ${y(value).toFixed(1)}`)
+    .join(" ");
+  const area = `${line} L ${x(values.length - 1).toFixed(1)} ${height - padding} L ${x(0).toFixed(1)} ${height - padding} Z`;
+
+  return `
+    <div class="table-head">
+      <div>
+        <p class="eyebrow">Equity Curve</p>
+        <h3>净值走势</h3>
+      </div>
+      <span class="badge">${points.length} 日</span>
+    </div>
+    <div class="equity-chart chart-card">
+      <svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id="equityFill" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stop-color="rgba(240,185,11,0.38)"></stop>
+            <stop offset="100%" stop-color="rgba(240,185,11,0.02)"></stop>
+          </linearGradient>
+        </defs>
+        <path d="${area}" fill="url(#equityFill)"></path>
+        <path d="${line}" fill="none" stroke="#f0b90b" stroke-width="3"></path>
+      </svg>
+    </div>
+  `;
+}
+
+function renderTable(columns, rows, emptyText = "暂无数据") {
+  if (!rows.length) {
+    return `<div class="empty-state">${emptyText}</div>`;
+  }
+
+  const header = columns.map((item) => `<th>${item.label}</th>`).join("");
+  const body = rows
+    .map(
+      (row) => `
+        <tr>
+          ${columns.map((item) => `<td>${item.render(row)}</td>`).join("")}
+        </tr>
+      `,
+    )
+    .join("");
+
+  return `
+    <div class="table-scroll">
+      <table>
+        <thead><tr>${header}</tr></thead>
+        <tbody>${body}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderOverviewPage() {
+  const overview = state.dashboard.pages.overview;
+  const metrics = overview.metrics ?? [];
+  const strategyRows = state.dashboard.strategy_table ?? [];
+
+  setTopbar({
+    eyebrow: "总览",
+    title: state.dashboard.hero.title,
+    subtitle: state.dashboard.hero.subtitle,
+  });
+
+  return `
+    <div class="overview-grid">
+      <section class="metric-grid">
+        ${metrics
+          .map((item) => {
+            const display =
+              item.unit === "CNY"
+                ? formatMoney(item.value)
+                : item.unit === "PERCENT"
+                  ? `${pct.format(item.value)}%`
+                  : integer.format(item.value);
+            return `
+              <article class="metric-card">
+                <p class="eyebrow">${item.label}</p>
+                <strong class="code">${display}</strong>
+                <small class="trend ${trendClass(item.change_pct)}">${formatPct(item.change_pct)}</small>
+              </article>
+            `;
+          })
+          .join("")}
+      </section>
+
+      ${renderEquityChart(state.dashboard.equity_curve ?? [])}
+
+      <section class="card-grid two">
+        <article class="data-card">
+          <div class="table-head">
+            <div>
+              <p class="eyebrow">Alerts</p>
+              <h3>最新提醒</h3>
+            </div>
+          </div>
+          <div class="list-table">
+            ${(overview.alerts ?? [])
+              .map(
+                (item) => `
+                  <article class="list-row">
+                    <div class="list-row-head">
+                      <strong>${item.title}</strong>
+                      <span class="pill ${pillClass(item.level)}">${item.level}</span>
+                    </div>
+                    <div class="muted">${item.detail}</div>
+                  </article>
+                `,
+              )
+              .join("")}
+          </div>
+        </article>
+
+        <article class="data-card">
+          <div class="table-head">
+            <div>
+              <p class="eyebrow">Jobs</p>
+              <h3>计划任务</h3>
+            </div>
+          </div>
+          <div class="list-table">
+            ${(overview.jobs ?? [])
+              .map(
+                (item) => `
+                  <article class="list-row">
+                    <div class="list-row-head">
+                      <strong>${item.name}</strong>
+                      <span class="pill ${pillClass(item.status)}">${item.status}</span>
+                    </div>
+                    <div class="muted">${item.schedule}</div>
+                    <div class="muted">${item.last_run}</div>
+                  </article>
+                `,
+              )
+              .join("")}
+          </div>
+        </article>
+      </section>
+
+      <section class="card-grid two">
+        <article class="table-card">
+          <div class="table-head">
+            <div>
+              <p class="eyebrow">Strategies</p>
+              <h3>策略概览</h3>
+            </div>
+          </div>
+          ${renderTable(
+            [
+              { label: "策略", render: (row) => row.name },
+              { label: "状态", render: (row) => `<span class="pill ${pillClass(row.status)}">${row.status}</span>` },
+              { label: "信号", render: (row) => `<span class="pill ${pillClass(row.signal)}">${row.signal}</span>` },
+              { label: "收益", render: (row) => `<span class="trend ${trendClass(row.return_pct)}">${formatPct(row.return_pct)}</span>` },
+            ],
+            strategyRows,
+          )}
+        </article>
+
+        <article class="data-card">
+          <div class="table-head">
+            <div>
+              <p class="eyebrow">Activity</p>
+              <h3>近期活动</h3>
+            </div>
+          </div>
+          <div class="list-table">
+            ${(overview.activity_feed ?? [])
+              .map(
+                (item) => `
+                  <article class="list-row">
+                    <div class="list-row-head">
+                      <strong>${item.title}</strong>
+                      <span class="muted code">${item.time}</span>
+                    </div>
+                    <div class="muted">${item.detail}</div>
+                  </article>
+                `,
+              )
+              .join("")}
+          </div>
+        </article>
+      </section>
+    </div>
+  `;
+}
+
+function renderMarketPage() {
+  const page = state.dashboard.pages.market;
+  const quote = selectedQuote();
+  const indices =
+    state.marketOverview?.items?.map((item) => ({
+      name: item.label,
+      value: item.close,
+      change_pct: item.change_pct,
+      signal: item.symbol,
+    })) ?? page.indices ?? [];
+  setTopbar({
+    eyebrow: "市场",
+    title: "A 股行情与观察池",
+    subtitle: "自选股、指数和主图集中在同一页，优先服务研究与交易决策。",
+  });
+
+  return `
+    <section class="data-card market-chart-shell">
+      <div class="market-hero">
+        <div>
+          <p class="eyebrow">Main Chart</p>
+          <h3>${quote?.name ?? page.watchlist?.[0]?.name ?? "行情主图"} · ${state.selectedSymbol}</h3>
+        </div>
+        <div class="market-hero-meta">
+          <span class="badge">${frameLabel(state.chartFrame)}</span>
+          <span class="badge">MA5 / MA10 / MA20 / MA60</span>
+        </div>
+      </div>
+
+      <div class="chart-toolbar">
+        <div class="chart-tabs">
+          ${[
+            ["intraday", "分时"],
+            ["daily", "日线"],
+            ["weekly", "周线"],
+            ["monthly", "月线"],
+          ]
+            .map(
+              ([value, label]) => `
+                <button class="chart-tab ${state.chartFrame === value ? "active" : ""}" data-chart-frame="${value}" type="button">
+                  ${label}
+                </button>
+              `,
+            )
+            .join("")}
+        </div>
+        <div class="ma-legend">
+          <span class="ma-pill">MA5</span>
+          <span class="ma-pill">MA10</span>
+          <span class="ma-pill">MA20</span>
+          <span class="ma-pill">MA60</span>
+        </div>
+      </div>
+
+      <div class="chart-card">
+        <svg id="market-chart" viewBox="0 0 920 420" preserveAspectRatio="none"></svg>
+        <div class="chart-empty" id="chart-empty" hidden>暂无可展示的真实日线数据</div>
+      </div>
+      <div class="chart-meta-grid" id="chart-meta-grid"></div>
+    </section>
+
+    <section class="card-grid two">
+      <article class="data-card">
+        <div class="table-head">
+          <div>
+            <p class="eyebrow">Watchlist</p>
+            <h3>观察池</h3>
+          </div>
+        </div>
+        <div class="list-table">
+          ${(page.watchlist ?? [])
+            .map(
+              (item) => `
+                <button class="nav-button ${item.symbol === state.selectedSymbol ? "active" : ""}" data-symbol="${item.symbol}" type="button">
+                  <span>${item.name} · ${item.symbol}</span>
+                  <span class="trend ${trendClass(item.change_pct)}">${formatPct(item.change_pct)}</span>
+                </button>
+              `,
+            )
+            .join("")}
+        </div>
+      </article>
+
+      <article class="table-card">
+        <div class="table-head">
+          <div>
+            <p class="eyebrow">Indices</p>
+            <h3>指数概览</h3>
+          </div>
+        </div>
+        ${renderTable(
+          [
+            { label: "指数", render: (row) => row.name },
+            { label: "点位", render: (row) => (typeof row.value === "number" ? row.value.toFixed(3) : row.value) },
+            { label: "涨跌幅", render: (row) => `<span class="trend ${trendClass(row.change_pct)}">${formatPct(row.change_pct)}</span>` },
+            { label: "信号", render: (row) => `<span class="pill ${pillClass(row.signal)}">${row.signal}</span>` },
+          ],
+          indices,
+        )}
+      </article>
+    </section>
+  `;
+}
+
+function renderStrategyPage() {
+  const items =
+    state.strategies?.items?.map((item) => ({
+      name: item.name,
+      signal: item.latest_signal ?? item.signal ?? "WATCH",
+      description: item.description,
+      status: item.status,
+      return_pct: item.return_pct ?? 0,
+      universe: item.signal_count ? `已记录 ${item.signal_count} 条信号` : item.universe ?? "A股观察池",
+    })) ??
+    state.dashboard.pages.strategy.items ??
+    [];
+  setTopbar({
+    eyebrow: "策略",
+    title: "策略注册表",
+    subtitle: "展示策略状态、最新信号和适用范围，为后续参数持久化预留结构。",
+  });
+
+  return `
+    <section class="list-table">
+      ${items
+        .map(
+          (item) => `
+            <article class="list-row">
+              <div class="list-row-head">
+                <strong>${item.name}</strong>
+                <span class="pill ${pillClass(item.signal)}">${item.signal}</span>
+              </div>
+              <div class="muted">${item.description}</div>
+              <div class="fact-grid two">
+                <div class="fact-item">
+                  <p class="eyebrow">状态</p>
+                  <strong>${item.status}</strong>
+                </div>
+                <div class="fact-item">
+                  <p class="eyebrow">适用范围 / 回测收益</p>
+                  <strong class="trend ${trendClass(item.return_pct)}">${formatPct(item.return_pct)}</strong>
+                  <div class="muted">${item.universe}</div>
+                </div>
+              </div>
+            </article>
+          `,
+        )
+        .join("")}
+    </section>
+  `;
+}
+
+function renderBacktestPage() {
+  const page = state.dashboard.pages.backtest;
+  const runs = state.backtests?.items ?? [];
+  const latestRun = runs[0] ?? null;
+  const sample = latestRun
+    ? {
+        latest_signal: latestRun.status,
+        total_return: latestRun.total_return,
+        trades: latestRun.trade_count,
+      }
+    : page.sample_result ?? {};
+  setTopbar({
+    eyebrow: "回测",
+    title: "策略回测工作区",
+    subtitle: "先用当前样例打通单标的回测路径，后续再扩成参数扫描和结果持久化。",
+  });
+
+  return `
+    <section class="card-grid two">
+      <article class="data-card">
+        <div class="table-head">
+          <div>
+            <p class="eyebrow">Sample Run</p>
+            <h3>${latestRun?.symbol_scope?.[0] ?? page.sample_symbol}</h3>
+          </div>
+          <span class="pill ${pillClass(sample.latest_signal)}">${sample.latest_signal ?? "WATCH"}</span>
+        </div>
+        <div class="fact-grid two">
+          <div class="fact-item">
+            <p class="eyebrow">总收益</p>
+            <strong class="trend ${trendClass((sample.total_return || 0) * 100)}">${formatPct((sample.total_return || 0) * 100)}</strong>
+          </div>
+          <div class="fact-item">
+            <p class="eyebrow">交易次数</p>
+            <strong>${sample.trades ?? 0}</strong>
+          </div>
+          <div class="fact-item">
+            <p class="eyebrow">回测状态</p>
+            <strong>${latestRun?.status ?? "sample"}</strong>
+          </div>
+          <div class="fact-item">
+            <p class="eyebrow">策略键</p>
+            <strong class="code">${latestRun?.run_name ?? "moving_average_cross"}</strong>
+          </div>
+        </div>
+      </article>
+
+      <article class="table-card">
+        <div class="table-head">
+          <div>
+            <p class="eyebrow">Runs</p>
+            <h3>历史回测</h3>
+          </div>
+        </div>
+        ${renderTable(
+          [
+            { label: "开始时间", render: (row) => row.started_at ?? "-" },
+            { label: "标的", render: (row) => row.symbol_scope?.join(", ") ?? "-" },
+            { label: "任务", render: (row) => row.run_name ?? "-" },
+            { label: "状态", render: (row) => `<span class="pill ${pillClass(row.status)}">${row.status}</span>` },
+          ],
+          runs,
+          "暂无回测记录",
+        )}
+      </article>
+    </section>
+  `;
+}
+
+function renderPortfolioPage() {
+  const page = state.dashboard.pages.portfolio;
+  const latestSnapshot = state.execution.snapshots?.items?.[0] ?? null;
+  const summary = latestSnapshot
+    ? {
+        market_value: latestSnapshot.market_value ?? 0,
+        total_cost: Math.max((latestSnapshot.market_value ?? 0) - (latestSnapshot.daily_pnl ?? 0), 0),
+        total_pnl: latestSnapshot.daily_pnl ?? 0,
+      }
+    : page.summary;
+  setTopbar({
+    eyebrow: "组合",
+    title: "持仓与暴露",
+    subtitle: "围绕仓位、成本、浮盈亏和资产分布展示账户层视角。",
+  });
+
+  return `
+    <section class="card-grid two">
+      <article class="data-card">
+        <div class="table-head">
+          <div>
+            <p class="eyebrow">Summary</p>
+            <h3>组合摘要</h3>
+          </div>
+        </div>
+        <div class="fact-grid two">
+          <div class="fact-item">
+            <p class="eyebrow">持仓市值</p>
+            <strong>${formatMoney(summary.market_value)}</strong>
+          </div>
+          <div class="fact-item">
+            <p class="eyebrow">总成本</p>
+            <strong>${formatMoney(summary.total_cost)}</strong>
+          </div>
+          <div class="fact-item">
+            <p class="eyebrow">总盈亏</p>
+            <strong class="trend ${trendClass(summary.total_pnl)}">${formatMoney(summary.total_pnl)}</strong>
+          </div>
+        </div>
+      </article>
+
+      <article class="table-card">
+        <div class="table-head">
+          <div>
+            <p class="eyebrow">Positions</p>
+            <h3>持仓明细</h3>
+          </div>
+        </div>
+        ${renderTable(
+          [
+            { label: "股票", render: (row) => `${row.name} · ${row.symbol}` },
+            { label: "数量", render: (row) => integer.format(row.quantity) },
+            { label: "成本", render: (row) => formatMoney(row.cost) },
+            { label: "现价", render: (row) => formatMoney(row.last_price) },
+            { label: "盈亏", render: (row) => `<span class="trend ${trendClass(row.pnl)}">${formatMoney(row.pnl)}</span>` },
+          ],
+          page.positions ?? [],
+        )}
+      </article>
+    </section>
+  `;
+}
+
+function renderExecutionPage() {
+  const page = state.dashboard.pages.execution;
+  const snapshot = state.execution.snapshots?.items?.[0] ?? null;
+  const orders = state.execution.orders?.items ?? page.orders ?? [];
+  const fills = state.execution.fills?.items ?? page.fills ?? [];
+  setTopbar({
+    eyebrow: "交易",
+    title: "模拟交易面板",
+    subtitle: "默认仅启用 paper trading，并把订单、成交和账户可用资金放到同一页。",
+  });
+
+  return `
+    <section class="card-grid two">
+      <article class="data-card">
+        <div class="table-head">
+          <div>
+            <p class="eyebrow">Account</p>
+            <h3>账户状态</h3>
+          </div>
+          <span class="pill paper">${page.account.mode}</span>
+        </div>
+        <div class="fact-grid two">
+          <div class="fact-item">
+            <p class="eyebrow">Buying Power</p>
+            <strong>${formatMoney(snapshot?.cash ?? page.account.buying_power)}</strong>
+          </div>
+          <div class="fact-item">
+            <p class="eyebrow">Cash</p>
+            <strong>${formatMoney(snapshot?.cash ?? page.account.cash)}</strong>
+          </div>
+          <div class="fact-item">
+            <p class="eyebrow">Equity</p>
+            <strong>${formatMoney(snapshot?.equity ?? 0)}</strong>
+          </div>
+          <div class="fact-item">
+            <p class="eyebrow">Daily PnL</p>
+            <strong class="trend ${trendClass(snapshot?.daily_pnl ?? 0)}">${formatMoney(snapshot?.daily_pnl ?? 0)}</strong>
+          </div>
+        </div>
+      </article>
+
+      <article class="table-card">
+        <div class="table-head">
+          <div>
+            <p class="eyebrow">Orders</p>
+            <h3>委托记录</h3>
+          </div>
+        </div>
+        ${renderTable(
+          [
+            { label: "时间", render: (row) => row.submitted_at ?? row.time ?? "-" },
+            { label: "标的", render: (row) => row.symbol },
+            { label: "方向", render: (row) => `<span class="pill ${pillClass(row.side)}">${row.side}</span>` },
+            { label: "数量", render: (row) => integer.format(row.requested_qty ?? row.submitted_qty ?? row.qty ?? 0) },
+            { label: "状态", render: (row) => row.status },
+          ],
+          orders,
+        )}
+      </article>
+
+      <article class="table-card">
+        <div class="table-head">
+          <div>
+            <p class="eyebrow">Fills</p>
+            <h3>成交记录</h3>
+          </div>
+        </div>
+        ${renderTable(
+          [
+            { label: "时间", render: (row) => row.fill_time ?? row.filled_at ?? row.time ?? "-" },
+            { label: "标的", render: (row) => row.symbol },
+            { label: "价格", render: (row) => formatMoney(row.price ?? row.fill_price ?? 0) },
+            { label: "数量", render: (row) => integer.format(row.fill_qty ?? row.qty ?? row.quantity ?? 0) },
+          ],
+          fills,
+          "暂无成交记录",
+        )}
+      </article>
+    </section>
+  `;
+}
+
+function renderRiskPage() {
+  const page = state.dashboard.pages.risk;
+  const events =
+    state.risk.events?.items?.map((item) => ({
+      time: item.occurred_at ?? item.time,
+      level: item.severity ?? item.level,
+      detail: item.message ?? item.detail,
+    })) ?? page.events ?? [];
+  setTopbar({
+    eyebrow: "风险",
+    title: "风控与限制",
+    subtitle: "把硬限制和事件日志集中展示，确保下单前风险可见且可解释。",
+  });
+
+  return `
+    <section class="card-grid two">
+      <article class="data-card">
+        <div class="table-head">
+          <div>
+            <p class="eyebrow">Limits</p>
+            <h3>风控上限</h3>
+          </div>
+        </div>
+        <div class="list-table">
+          ${(page.limits ?? [])
+            .map(
+              (item) => `
+                <article class="list-row">
+                  <div class="list-row-head">
+                    <strong>${item.label}</strong>
+                    <span class="pill ${pillClass(item.state)}">${item.state}</span>
+                  </div>
+                  <div>${item.value}</div>
+                  <div class="muted">${item.detail}</div>
+                </article>
+              `,
+            )
+            .join("")}
+        </div>
+      </article>
+
+      <article class="data-card">
+        <div class="table-head">
+          <div>
+            <p class="eyebrow">Events</p>
+            <h3>风险事件</h3>
+          </div>
+        </div>
+        <div class="list-table">
+          ${events
+            .map(
+              (item) => `
+                <article class="list-row">
+                  <div class="list-row-head">
+                    <strong>${item.time}</strong>
+                    <span class="pill ${pillClass(item.level)}">${item.level}</span>
+                  </div>
+                  <div class="muted">${item.detail}</div>
+                </article>
+              `,
+            )
+            .join("")}
+        </div>
+      </article>
+    </section>
+  `;
+}
+
+function renderMonitorPage() {
+  const fallback = state.dashboard.pages.monitor;
+  const jobsPayload = state.monitor.jobs;
+  const runsPayload = state.monitor.jobRuns;
+  const stalePayload = state.monitor.staleData;
+  const schedulerPayload = state.monitor.scheduler;
+  const jobs = jobsPayload?.items ?? fallback.ingestion_runs ?? [];
+  const runs = runsPayload?.items ?? [];
+  const staleItems = stalePayload?.items ?? fallback.stale_symbols ?? [];
+  const schedulerState = schedulerPayload ?? jobsPayload?.scheduler ?? { running: false, timezone: "Asia/Shanghai", jobs: [] };
+  setTopbar({
+    eyebrow: "监控",
+    title: "调度与数据健康",
+    subtitle: "围绕同步任务、运行状态、日志和过期数据监控平台健康度。",
+  });
+
+  return `
+    <section class="card-grid two">
+      <article class="data-card">
+        <div class="table-head">
+          <div>
+            <p class="eyebrow">Scheduler</p>
+            <h3>调度状态</h3>
+          </div>
+          <span class="pill ${pillClass(schedulerState.running ? "success" : "warning")}">${schedulerState.running ? "running" : "stopped"}</span>
+        </div>
+        <div class="list-table">
+          <article class="list-row">
+            <div class="list-row-head">
+              <strong>Scheduler Runtime</strong>
+              <span class="muted">${schedulerState.timezone ?? "Asia/Shanghai"}</span>
+            </div>
+            <div class="muted">${schedulerState.reason ?? "调度器正常运行或已完成降级初始化。"}</div>
+          </article>
+          ${(jobs ?? [])
+            .map(
+              (item) => `
+                  <article class="list-row">
+                    <div class="list-row-head">
+                      <strong>${item.name ?? item.job_name}</strong>
+                      <span class="pill ${pillClass(item.status ?? item.last_status ?? "info")}">${item.status ?? item.last_status ?? "unknown"}</span>
+                    </div>
+                    <div class="muted">${item.schedule ?? item.cron_expr ?? item.description ?? "manual"}</div>
+                    <div class="muted">${item.last_run ?? item.last_run_at ?? item.next_run_at ?? "暂无运行记录"}</div>
+                  </article>
+                `,
+            )
+            .join("")}
+        </div>
+      </article>
+
+      <article class="data-card">
+        <div class="table-head">
+          <div>
+            <p class="eyebrow">Runs</p>
+            <h3>最近任务运行</h3>
+          </div>
+        </div>
+        <div class="list-table">
+          ${
+            runs.length
+              ? runs
+                  .map(
+                    (item) => `
+                      <article class="list-row">
+                        <div class="list-row-head">
+                          <strong>${item.job_name ?? "unknown job"}</strong>
+                          <span class="pill ${pillClass(item.status)}">${item.status}</span>
+                        </div>
+                        <div class="muted">触发方式：${item.trigger_type ?? "manual"} / 请求者：${item.requested_by ?? "system"}</div>
+                        <div class="muted">开始：${item.started_at ?? "-"} / 结束：${item.completed_at ?? "-"}</div>
+                        <div class="muted">写入行数：${item.rows_written ?? 0}${item.error_message ? ` / 错误：${item.error_message}` : ""}</div>
+                      </article>
+                    `,
+                  )
+                  .join("")
+              : (fallback.logs ?? []).map((item) => `<article class="list-row"><div class="code">${item}</div></article>`).join("")
+          }
+        </div>
+      </article>
+    </section>
+    <section class="card-grid two">
+      <article class="data-card">
+        <div class="table-head">
+          <div>
+            <p class="eyebrow">Stale Data</p>
+            <h3>过期数据</h3>
+          </div>
+        </div>
+        <div class="list-table">
+          ${
+            staleItems.length
+              ? staleItems
+                  .map(
+                    (item) => `
+                      <article class="list-row">
+                        <div class="list-row-head">
+                          <strong>${item.symbol}</strong>
+                          <span class="pill warning">stale</span>
+                        </div>
+                        <div class="muted">最近交易日：${item.latest_trade_date ?? "无数据"}</div>
+                        <div class="muted">过期阈值：${item.stale_after_days ?? 3} 天</div>
+                      </article>
+                    `,
+                  )
+                  .join("")
+              : '<div class="empty-state">暂无过期标的</div>'
+          }
+        </div>
+      </article>
+
+      <article class="data-card">
+        <div class="table-head">
+          <div>
+            <p class="eyebrow">Next Runs</p>
+            <h3>下次调度</h3>
+          </div>
+        </div>
+        <div class="list-table">
+          ${
+            (schedulerState.jobs ?? []).length
+              ? schedulerState.jobs
+                  .map(
+                    (item) => `
+                      <article class="list-row">
+                        <div class="list-row-head">
+                          <strong>${item.job_name}</strong>
+                          <span class="muted">${item.next_run_at ?? "未计划"}</span>
+                        </div>
+                      </article>
+                    `,
+                  )
+                  .join("")
+              : '<div class="empty-state">当前没有可展示的下次调度时间</div>'
+          }
+        </div>
+      </article>
+    </section>
+  `;
+}
+
+function renderSettingsPage() {
+  const page = state.settings ?? state.dashboard.pages.settings;
+  const scheduler = page.scheduler ?? {};
+  const account = page.account_profile ?? { total_assets: 0, available_cash: 0, market_value: 0 };
+  setTopbar({
+    eyebrow: "设置",
+    title: "环境设置",
+    subtitle: "聚合本地数据库、市场配置和运行模式，保持工作台可追踪可维护。",
+  });
+
+  return `
+    <section class="card-grid two">
+      <article class="data-card">
+        <div class="table-head">
+          <div>
+            <p class="eyebrow">Account Profile</p>
+            <h3>账户配置</h3>
+          </div>
+        </div>
+        <div class="action-stack">
+          <input id="account-total-assets" class="panel-input" type="number" min="0" step="1000" value="${Number(account.total_assets || 0)}" />
+          <input id="account-available-cash" class="panel-input" type="number" min="0" step="1000" value="${Number(account.available_cash || 0)}" />
+          <input id="account-market-value" class="panel-input" type="number" min="0" step="1000" value="${Number(account.market_value || 0)}" />
+          <button class="action-button primary full-width" id="save-account-profile" type="button">保存账户配置</button>
+          <div class="helper-text" id="account-profile-feedback">这里的值会作为总资产、可用现金、仓位的真实配置基线。</div>
+        </div>
+      </article>
+
+      <article class="data-card">
+        <div class="fact-grid two">
+      <article class="fact-item">
+        <p class="eyebrow">PostgreSQL DSN</p>
+        <strong class="code">${page.postgres_dsn ?? page.dsn}</strong>
+      </article>
+      <article class="fact-item">
+        <p class="eyebrow">市场</p>
+        <strong>${page.market}</strong>
+      </article>
+      <article class="fact-item">
+        <p class="eyebrow">数据源</p>
+        <strong>${page.stock_data_provider}</strong>
+      </article>
+      <article class="fact-item">
+        <p class="eyebrow">Paper Trading</p>
+        <strong>${page.paper_trading ? "开启" : "关闭"}</strong>
+      </article>
+      <article class="fact-item">
+        <p class="eyebrow">Broker Provider</p>
+        <strong>${page.broker_provider}</strong>
+      </article>
+      <article class="fact-item">
+        <p class="eyebrow">Timezone</p>
+        <strong>${page.app_timezone}</strong>
+      </article>
+      <article class="fact-item">
+        <p class="eyebrow">Startup Catchup</p>
+        <strong>${page.startup_sync_if_stale ? "开启" : "关闭"}</strong>
+      </article>
+      <article class="fact-item">
+        <p class="eyebrow">Stale After Days</p>
+        <strong>${page.stale_after_days}</strong>
+      </article>
+      <article class="fact-item">
+        <p class="eyebrow">默认观察池数量</p>
+        <strong>${page.default_watchlist_size}</strong>
+      </article>
+      <article class="fact-item">
+        <p class="eyebrow">Scheduler</p>
+        <strong>${scheduler.running ? "运行中" : "未运行"}</strong>
+      </article>
+      <article class="fact-item">
+        <p class="eyebrow">Scheduler Jobs</p>
+        <strong>${scheduler.jobs?.length ?? 0}</strong>
+      </article>
+        </div>
+      </article>
+    </section>
+  `;
+}
+
+function renderPage() {
+  if (!state.dashboard) {
+    return;
+  }
+
+  const pageRenderers = {
+    overview: renderOverviewPage,
+    market: renderMarketPage,
+    strategy: renderStrategyPage,
+    backtest: renderBacktestPage,
+    portfolio: renderPortfolioPage,
+    execution: renderExecutionPage,
+    risk: renderRiskPage,
+    monitor: renderMonitorPage,
+    settings: renderSettingsPage,
+  };
+
+  const renderer = pageRenderers[state.selectedPage] ?? renderOverviewPage;
+  document.getElementById("page-content").innerHTML = renderer();
+  if (state.selectedPage === "market") {
+    renderChart();
+  }
+}
+
+function renderChart() {
+  const svg = document.getElementById("market-chart");
+  const empty = document.getElementById("chart-empty");
+  const metaGrid = document.getElementById("chart-meta-grid");
+  if (!svg || !empty) {
+    return;
+  }
+  const rawBars = state.chartFrame === "intraday" ? state.selectedIntradayBars ?? [] : state.selectedBars ?? [];
+  if (metaGrid) {
+    metaGrid.innerHTML = "";
+  }
+
+  if (state.chartFrame === "intraday") {
+    if (!rawBars.length) {
+      svg.innerHTML = "";
+      empty.hidden = false;
+      empty.textContent = "暂无可展示的真实分时数据";
+      return;
+    }
+    empty.hidden = true;
+    empty.textContent = "暂无可展示的真实日线数据";
+    const width = 920;
+    const height = 420;
+    const padding = { top: 20, right: 28, bottom: 24, left: 18 };
+    const priceAreaBottom = 290;
+    const volumeAreaTop = 322;
+    const volumeAreaBottom = 388;
+    const values = rawBars.map((item) => Number(item.close));
+    const volumes = rawBars.map((item) => Number(item.volume || 0));
+    const max = Math.max(...values);
+    const min = Math.min(...values);
+    const volumeMax = Math.max(...volumes, 1);
+    const range = max - min || 1;
+    const x = (index) =>
+      padding.left + (index * (width - padding.left - padding.right)) / Math.max(rawBars.length - 1, 1);
+    const y = (value) => priceAreaBottom - ((value - min) / range) * (priceAreaBottom - padding.top);
+    const volumeY = (value) => volumeAreaBottom - (value / volumeMax) * (volumeAreaBottom - volumeAreaTop);
+    const line = values
+      .map((value, index) => `${index === 0 ? "M" : "L"} ${x(index).toFixed(1)} ${y(value).toFixed(1)}`)
+      .join(" ");
+    const area = `${line} L ${x(rawBars.length - 1).toFixed(1)} ${priceAreaBottom} L ${x(0).toFixed(1)} ${priceAreaBottom} Z`;
+    const volumeBars = rawBars
+      .map((item, index) => {
+        const barX = x(index) - 1.5;
+        const barY = volumeY(Number(item.volume || 0));
+        const color = Number(item.close) >= Number(item.open) ? "#d84b45" : "#1fa774";
+        return `<rect x="${barX}" y="${barY}" width="3" height="${Math.max(1, volumeAreaBottom - barY)}" fill="${color}" opacity="0.72" />`;
+      })
+      .join("");
+    const labels = [rawBars[0], rawBars[Math.floor(rawBars.length / 2)], rawBars[rawBars.length - 1]]
+      .filter(Boolean)
+      .map((item, index, list) => {
+        const labelX = index === 0 ? padding.left : index === list.length - 1 ? width - padding.right - 84 : width / 2 - 34;
+        return `<text x="${labelX}" y="${height - 8}" fill="rgba(255,255,255,0.65)" font-size="11">${formatDateTimeLabel(item.timestamp)}</text>`;
+      })
+      .join("");
+    const latest = rawBars[rawBars.length - 1];
+    const previous = rawBars[rawBars.length - 2] ?? latest;
+    const changePct = previous.close ? ((Number(latest.close) / Number(previous.close) - 1) * 100) : 0;
+    if (metaGrid) {
+      metaGrid.innerHTML = [
+        { label: "最新", value: Number(latest.close).toFixed(2), cls: trendClass(changePct) },
+        { label: "均价", value: (values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(2) },
+        { label: "最高", value: max.toFixed(2) },
+        { label: "最低", value: min.toFixed(2) },
+        { label: "分时量", value: integer.format(Number(latest.volume || 0)) },
+      ]
+        .map(
+          (item) => `
+            <div class="chart-stat">
+              <p class="eyebrow">${item.label}</p>
+              <strong class="${item.cls ? `trend ${item.cls}` : "code"}">${item.value}</strong>
+            </div>
+          `,
+        )
+        .join("");
+    }
+    svg.innerHTML = `
+      <defs>
+        <linearGradient id="intradayFill" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0%" stop-color="rgba(70,182,255,0.35)"></stop>
+          <stop offset="100%" stop-color="rgba(70,182,255,0.02)"></stop>
+        </linearGradient>
+      </defs>
+      ${volumeBars}
+      <path d="${area}" fill="url(#intradayFill)"></path>
+      <path d="${line}" fill="none" stroke="#46b6ff" stroke-width="2.2"></path>
+      <line x1="${padding.left}" y1="${priceAreaBottom + 12}" x2="${width - padding.right}" y2="${priceAreaBottom + 12}" stroke="rgba(255,255,255,0.08)" />
+      ${labels}
+    `;
+    return;
+  }
+
+  const bars = aggregateBars(rawBars, state.chartFrame);
+  if (!bars.length) {
+    svg.innerHTML = "";
+    empty.hidden = false;
+    empty.textContent = "暂无可展示的真实日线数据";
+    return;
+  }
+
+  empty.textContent = "暂无可展示的真实日线数据";
+  empty.hidden = true;
+  const width = 920;
+  const height = 420;
+  const padding = { top: 18, right: 28, bottom: 24, left: 18 };
+  const priceAreaBottom = 290;
+  const volumeAreaTop = 322;
+  const volumeAreaBottom = 388;
+  const highs = bars.map((item) => Number(item.high));
+  const lows = bars.map((item) => Number(item.low));
+  const volumes = bars.map((item) => Number(item.volume || 0));
+  const max = Math.max(...highs);
+  const min = Math.min(...lows);
+  const volumeMax = Math.max(...volumes, 1);
+  const range = max - min || 1;
+  const maConfigs = [
+    { period: 5, color: "#f0b90b" },
+    { period: 10, color: "#46b6ff" },
+    { period: 20, color: "#f765b5" },
+    { period: 60, color: "#7ce38b" },
+  ];
+  const bodyWidth = Math.max(4, Math.floor((width - padding.left - padding.right) / Math.max(bars.length * 1.8, 1)));
+  const x = (index) =>
+    padding.left + ((index + 0.5) * (width - padding.left - padding.right)) / Math.max(bars.length, 1);
+  const y = (value) => priceAreaBottom - ((value - min) / range) * (priceAreaBottom - padding.top);
+  const volumeY = (value) =>
+    volumeAreaBottom - (value / volumeMax) * (volumeAreaBottom - volumeAreaTop);
+
+  const grid = [0.25, 0.5, 0.75]
+    .map((ratio) => {
+      const lineY = padding.top + (priceAreaBottom - padding.top) * ratio;
+      return `<line x1="${padding.left}" y1="${lineY}" x2="${width - padding.right}" y2="${lineY}" stroke="rgba(255,255,255,0.08)" stroke-dasharray="3 6" />`;
+    })
+    .join("");
+
+  const candles = bars
+    .map((item, index) => {
+      const wickX = x(index);
+      const openY = y(item.open);
+      const closeY = y(item.close);
+      const highY = y(item.high);
+      const lowY = y(item.low);
+      const rectY = Math.min(openY, closeY);
+      const rectHeight = Math.max(2, Math.abs(closeY - openY));
+      const color = item.close >= item.open ? "#d84b45" : "#1fa774";
+      return `
+        <line x1="${wickX}" y1="${highY}" x2="${wickX}" y2="${lowY}" stroke="${color}" stroke-width="1.5" />
+        <rect x="${wickX - bodyWidth / 2}" y="${rectY}" width="${bodyWidth}" height="${rectHeight}" rx="1.5" fill="${color}" />
+      `;
+    })
+    .join("");
+
+  const maLines = maConfigs
+    .map(({ period, color }) => {
+      const values = movingAverageBars(bars, period);
+      const path = values
+        .map((value, index) => {
+          if (!value) {
+            return "";
+          }
+          return `${index === values.findIndex((item) => item) ? "M" : "L"} ${x(index).toFixed(1)} ${y(value).toFixed(1)}`;
+        })
+        .filter(Boolean)
+        .join(" ");
+      return path ? `<path d="${path}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" />` : "";
+    })
+    .join("");
+
+  const volumeBars = bars
+    .map((item, index) => {
+      const barX = x(index) - bodyWidth / 2;
+      const barY = volumeY(Number(item.volume || 0));
+      const color = item.close >= item.open ? "#d84b45" : "#1fa774";
+      return `<rect x="${barX}" y="${barY}" width="${bodyWidth}" height="${Math.max(1, volumeAreaBottom - barY)}" fill="${color}" opacity="0.7" />`;
+    })
+    .join("");
+
+  const labels = [bars[0], bars[Math.floor(bars.length / 2)], bars[bars.length - 1]]
+    .filter(Boolean)
+    .map((item, index, list) => {
+      const labelX = index === 0 ? padding.left : index === list.length - 1 ? width - padding.right - 56 : width / 2 - 28;
+      return `<text x="${labelX}" y="${height - 8}" fill="rgba(255,255,255,0.65)" font-size="11">${item.timestamp.slice(0, 10)}</text>`;
+    })
+    .join("");
+
+  const latest = bars[bars.length - 1];
+  const previous = bars[bars.length - 2] ?? latest;
+  const changePct = previous.close ? ((Number(latest.close) / Number(previous.close) - 1) * 100) : 0;
+
+  if (metaGrid) {
+    metaGrid.innerHTML = [
+      { label: "开", value: Number(latest.open).toFixed(2) },
+      { label: "高", value: Number(latest.high).toFixed(2) },
+      { label: "低", value: Number(latest.low).toFixed(2) },
+      { label: "收", value: Number(latest.close).toFixed(2), cls: trendClass(changePct) },
+      { label: "量", value: integer.format(Number(latest.volume || 0)) },
+    ]
+      .map(
+        (item) => `
+          <div class="chart-stat">
+            <p class="eyebrow">${item.label}</p>
+            <strong class="${item.cls ? `trend ${item.cls}` : "code"}">${item.value}</strong>
+          </div>
+        `,
+      )
+      .join("");
+  }
+
+  svg.innerHTML = `
+    ${grid}
+    <line x1="${padding.left}" y1="${priceAreaBottom + 12}" x2="${width - padding.right}" y2="${priceAreaBottom + 12}" stroke="rgba(255,255,255,0.08)" />
+    ${volumeBars}
+    ${candles}
+    ${maLines}
+    ${labels}
+  `;
+}
+
+async function loadBars(symbol) {
+  const fetchBars = async () => {
+    const response = await fetch(`/api/stocks/${symbol}/bars?limit=240`);
     if (!response.ok) {
-      hideSuggestions();
+      return null;
+    }
+    const payload = await response.json();
+    return payload.bars ?? [];
+  };
+
+  try {
+    let bars = await fetchBars();
+    if (!bars?.length) {
+      await fetch(`/api/stocks/${symbol}/sync`, { method: "POST" }).catch(() => null);
+      bars = await fetchBars();
+    }
+    state.selectedBars = bars ?? [];
+  } catch (error) {
+    state.selectedBars = [];
+  }
+  renderChart();
+}
+
+async function loadIntraday(symbol) {
+  try {
+    const response = await fetch(`/api/stocks/${symbol}/intraday?period=1&limit=240`);
+    if (!response.ok) {
+      state.selectedIntradayBars = [];
+      renderChart();
       return;
     }
     const payload = await response.json();
-    appState.searchResults = payload.items ?? [];
-    appState.searchActiveIndex = appState.searchResults.length ? 0 : -1;
-    renderSuggestions();
+    state.selectedIntradayBars = payload.bars ?? [];
   } catch (error) {
-    console.error("failed to search securities", error);
-    hideSuggestions();
+    state.selectedIntradayBars = [];
   }
+  renderChart();
 }
 
-async function selectSuggestion(item) {
-  const input = document.getElementById("symbol-search");
-  input.value = item.symbol;
-  hideSuggestions();
-  await handleAddWatchlistFromInput(item.symbol, item);
+async function loadMonitor() {
+  const requests = [
+    fetchJson("/api/monitor/jobs"),
+    fetchJson("/api/monitor/job-runs"),
+    fetchJson("/api/monitor/stale-data"),
+    fetchJson("/api/monitor/scheduler"),
+  ];
+  const [jobs, jobRuns, staleData, scheduler] = await Promise.all(requests);
+  state.monitor = { jobs, jobRuns, staleData, scheduler };
 }
 
-async function handleAddWatchlist() {
-  return handleAddWatchlistFromInput();
+async function loadFrontendData(symbol) {
+  const requests = [
+    fetchJson("/api/market-overview"),
+    fetchJson("/api/strategies"),
+    fetchJson("/api/backtests"),
+    fetchJson("/api/orders"),
+    fetchJson("/api/fills"),
+    fetchJson("/api/portfolio/snapshots"),
+    fetchJson("/api/risk/events"),
+    fetchJson("/api/settings"),
+    fetchJson(`/api/research-notes?symbol=${encodeURIComponent(symbol)}&limit=5`),
+  ];
+  const [marketOverview, strategies, backtests, orders, fills, snapshots, riskEvents, settings, researchNotes] =
+    await Promise.all(requests);
+  state.marketOverview = marketOverview;
+  state.strategies = strategies;
+  state.backtests = backtests;
+  state.execution = { orders, fills, snapshots };
+  state.risk = { events: riskEvents };
+  state.settings = settings;
+  state.research = { notes: researchNotes };
 }
 
-async function handleAddWatchlistFromInput(forcedSymbol = null, selectedItem = null) {
-  const input = document.getElementById("symbol-search");
-  const rawInput = (forcedSymbol ?? input.value).trim();
-  if (!rawInput) {
-    input.focus();
+function syncSelectedSymbol() {
+  const quote = selectedQuote();
+  if (!quote) {
     return;
   }
 
-  const normalizedInput = rawInput.toUpperCase();
-  const matchedSearchItem =
-    selectedItem ??
-    appState.searchResults.find((item) => item.symbol.toUpperCase() === normalizedInput) ??
-    appState.searchResults.find((item) => item.name.trim() === rawInput) ??
-    appState.searchResults.find((item) => item.name.trim().toUpperCase() === normalizedInput) ??
-    (appState.searchResults.length === 1 ? appState.searchResults[0] : null);
-  const symbol = matchedSearchItem?.symbol?.toUpperCase() ?? normalizedInput;
+  fetch(`/api/stocks/${quote.symbol}/sync`, { method: "POST" })
+    .then((response) => response.json())
+    .then(() => Promise.all([loadBars(quote.symbol), loadIntraday(quote.symbol)]))
+    .catch(() => null);
+}
 
-  const existing = data.watchlist.find((item) => item.symbol === symbol);
-  if (existing) {
-    appState.selectedSymbol = symbol;
-    appState.activeNav = "watchlist";
-    appState.hoverIndex = null;
-    input.value = "";
-    if (!appState.realBars.has(symbol)) {
-      await hydrateRealBars(symbol);
-    }
-    hideSuggestions();
-    render();
+async function searchSymbol(query) {
+  const response = await fetch(`/api/securities/search?q=${encodeURIComponent(query)}`);
+  if (!response.ok) {
+    return [];
+  }
+  const payload = await response.json();
+  return payload.items ?? [];
+}
+
+async function selectSymbolFromInput() {
+  const input = document.getElementById("symbol-search");
+  const query = input.value.trim();
+  if (!query) {
     return;
   }
 
+  const exact = watchlistItems().find((item) => item.symbol === query || item.name === query);
+  if (exact) {
+    state.selectedSymbol = exact.symbol;
+    await loadFrontendData(exact.symbol);
+    renderSelectedSymbolCard();
+    await Promise.all([loadBars(exact.symbol), loadIntraday(exact.symbol)]);
+    return;
+  }
+
+  const results = await searchSymbol(query);
+  if (results.length) {
+    state.selectedSymbol = results[0].symbol;
+    await loadFrontendData(results[0].symbol);
+    document.getElementById("selected-symbol-title").textContent = `${results[0].name} · ${results[0].symbol}`;
+    renderSelectedSymbolCard();
+    await Promise.all([loadBars(results[0].symbol), loadIntraday(results[0].symbol)]);
+  }
+}
+
+async function addWatchlist() {
+  const symbolInput = document.getElementById("watchlist-symbol");
+  const strategyInput = document.getElementById("watchlist-strategy");
+  const feedback = document.getElementById("watchlist-feedback");
+  const symbol = symbolInput.value.trim();
+  const strategy = strategyInput.value.trim() || "新加入观察";
+  if (!symbol) {
+    feedback.textContent = "请输入股票代码或名称。";
+    return;
+  }
   try {
-    await addWatchlistSymbol(symbol, matchedSearchItem);
-    const syncResult = await syncSymbolData(symbol);
-    if (syncResult?.synced) {
-      await hydrateRealBars(symbol);
-    } else {
-      clearRealBars(symbol);
+    const response = await fetch("/api/watchlist", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ symbol, strategy }),
+    });
+    const payload = await response.json();
+    if (!response.ok) {
+      feedback.textContent = payload.detail || payload.reason || "加入观察池失败。";
+      return;
     }
-    appState.selectedSymbol = symbol;
-    appState.activeNav = "watchlist";
-    appState.hoverIndex = null;
-    input.value = "";
-    hideSuggestions();
-    render();
+    feedback.textContent = `${payload.item?.symbol ?? symbol} 已加入跟踪股票。`;
+    symbolInput.value = "";
+    strategyInput.value = "";
+    await loadDashboard();
   } catch (error) {
-    console.error("failed to add watchlist", error);
-    window.alert(`添加自选失败：${symbol}`);
+    feedback.textContent = "加入观察池失败，请稍后重试。";
   }
+}
+
+async function submitTrade(side) {
+  const feedback = document.getElementById("trade-feedback");
+  const quantityInput = document.getElementById("trade-quantity");
+  const quantity = Number(quantityInput.value || 0);
+  if (!state.selectedSymbol) {
+    feedback.textContent = "请先选择股票。";
+    return;
+  }
+  if (!quantity || quantity <= 0) {
+    feedback.textContent = "请输入有效数量。";
+    return;
+  }
+  try {
+    const response = await fetch("/api/orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ symbol: state.selectedSymbol, side, quantity }),
+    });
+    const payload = await response.json();
+    if (!response.ok) {
+      feedback.textContent = payload.detail || payload.reason || "下单失败。";
+      return;
+    }
+    feedback.textContent = `${side} ${state.selectedSymbol} ${integer.format(quantity)} 股已写入 paper trading。`;
+    await Promise.all([loadFrontendData(state.selectedSymbol), loadBars(state.selectedSymbol), loadIntraday(state.selectedSymbol)]);
+    renderSelectedSymbolCard();
+    renderPage();
+  } catch (error) {
+    feedback.textContent = "下单失败，请稍后重试。";
+  }
+}
+
+async function saveAccountProfile() {
+  const totalAssets = Number(document.getElementById("account-total-assets")?.value || 0);
+  const availableCash = Number(document.getElementById("account-available-cash")?.value || 0);
+  const marketValue = Number(document.getElementById("account-market-value")?.value || 0);
+  const feedback = document.getElementById("account-profile-feedback");
+  if (!totalAssets || totalAssets <= 0) {
+    feedback.textContent = "总资产必须大于 0。";
+    return;
+  }
+  if (availableCash + marketValue > totalAssets + 0.01) {
+    feedback.textContent = "可用现金 + 持仓市值不能大于总资产。";
+    return;
+  }
+  try {
+    const response = await fetch("/api/workspace/account-profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        total_assets: totalAssets,
+        available_cash: availableCash,
+        market_value: marketValue,
+      }),
+    });
+    const payload = await response.json();
+    if (!response.ok) {
+      feedback.textContent = payload.detail || "保存账户配置失败。";
+      return;
+    }
+    feedback.textContent = "账户配置已保存，首页总资产与仓位会按这里的值重算。";
+    await loadDashboard();
+    state.selectedPage = "settings";
+    renderNav();
+    renderPage();
+  } catch (error) {
+    feedback.textContent = "保存账户配置失败，请稍后重试。";
+  }
+}
+
+async function loadDashboard() {
+  const response = await fetch("/api/dashboard");
+  state.dashboard = await response.json();
+  state.selectedSymbol = state.dashboard.pages.market.selected_symbol ?? state.selectedSymbol;
+  await Promise.all([loadMonitor(), loadFrontendData(state.selectedSymbol)]);
+  renderNav();
+  renderMarketStrip();
+  renderSidebarMeta();
+  renderPage();
+  renderSelectedSymbolCard();
+  await Promise.all([loadBars(state.selectedSymbol), loadIntraday(state.selectedSymbol)]);
 }
 
 function attachEvents() {
-  document.querySelector(".sidebar-menu").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-nav]");
+  document.getElementById("nav-list").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-page]");
     if (!button) {
       return;
     }
-    appState.activeNav = button.dataset.nav;
-    if (appState.activeNav === "positions") {
-      appState.activeTab = "positions";
-    } else if (appState.activeNav === "strategies") {
-      appState.activeTab = "strategies";
-    }
-    render();
+    state.selectedPage = button.dataset.page;
+    renderNav();
+    renderPage();
   });
 
-  document.getElementById("market-strip").addEventListener("click", async (event) => {
-    const card = event.target.closest("[data-symbol]");
-    if (!card) {
-      return;
-    }
-    appState.selectedSymbol = card.dataset.symbol;
-    appState.hoverIndex = null;
-    if (!appState.realBars.has(appState.selectedSymbol)) {
-      await hydrateRealBars(appState.selectedSymbol);
-    }
-    render();
-  });
-
-  document.getElementById("watchlist").addEventListener("click", async (event) => {
-    const deleteButton = event.target.closest("[data-delete-symbol]");
-    if (deleteButton) {
-      const symbol = deleteButton.dataset.deleteSymbol;
-      const stock = data.watchlist.find((item) => item.symbol === symbol);
-      const confirmed = window.confirm(`确认删除自选股 ${symbol}${stock?.name ? ` · ${stock.name}` : ""} 吗？`);
-      if (!confirmed) {
-        return;
+  document.getElementById("page-content").addEventListener("click", async (event) => {
+    const frameButton = event.target.closest("[data-chart-frame]");
+    if (frameButton) {
+      state.chartFrame = frameButton.dataset.chartFrame;
+      if (state.chartFrame === "intraday" && !state.selectedIntradayBars.length) {
+        await loadIntraday(state.selectedSymbol);
       }
-      await deleteWatchlistSymbol(symbol);
-      render();
+      renderPage();
       return;
     }
-
     const button = event.target.closest("[data-symbol]");
     if (!button) {
       return;
     }
-    appState.selectedSymbol = button.dataset.symbol;
-    appState.hoverIndex = null;
-    if (!appState.realBars.has(appState.selectedSymbol)) {
-      await hydrateRealBars(appState.selectedSymbol);
-    }
-    render();
+    state.selectedPage = "market";
+    state.selectedSymbol = button.dataset.symbol;
+    await loadFrontendData(state.selectedSymbol);
+    renderNav();
+    renderPage();
+    renderSelectedSymbolCard();
+    await Promise.all([loadBars(state.selectedSymbol), loadIntraday(state.selectedSymbol)]);
   });
 
-  document.getElementById("bottom-tabs").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-tab]");
-    if (!button) {
-      return;
-    }
-    appState.activeTab = button.dataset.tab;
-    renderTabs();
+  document.getElementById("refresh-button").addEventListener("click", () => loadDashboard());
+  document.getElementById("quick-sync").addEventListener("click", () => syncSelectedSymbol());
+  document.getElementById("quick-backtest").addEventListener("click", () => {
+    state.selectedPage = "backtest";
+    renderNav();
+    renderPage();
   });
 
-  document.getElementById("chart-period-tabs").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-period]");
-    if (!button) {
-      return;
-    }
-    appState.activePeriod = button.dataset.period;
-    appState.hoverIndex = null;
-    render();
-  });
-
-  document.getElementById("chart-zoom-controls").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-zoom-action]");
-    if (!button) {
-      return;
-    }
-    updateChartZoom(button.dataset.zoomAction);
-  });
-
-  document.querySelector(".chart-frame").addEventListener("mousemove", (event) => {
-    if (!appState.chartPoints.length) {
-      return;
-    }
-    const frame = event.currentTarget.getBoundingClientRect();
-    const innerWidth = frame.width - 24;
-    const plotLeft = 12 + ((20 / (960 - 20 - 72)) * innerWidth);
-    const plotWidth = (1 - ((20 + 72) / 960)) * innerWidth;
-    const progress = Math.min(Math.max((event.clientX - frame.left - plotLeft) / Math.max(plotWidth, 1), 0), 1);
-    appState.hoverIndex = Math.round(progress * (appState.chartPoints.length - 1));
-    renderChart();
-  });
-
-  document.querySelector(".chart-frame").addEventListener("mouseleave", () => {
-    appState.hoverIndex = null;
-    renderChart();
-  });
-
-  document.querySelector(".chart-frame").addEventListener("wheel", (event) => {
-    event.preventDefault();
-    updateChartZoom(event.deltaY < 0 ? "in" : "out");
-  }, { passive: false });
-
-  document.getElementById("add-symbol-button").addEventListener("click", handleAddWatchlist);
-  document.getElementById("symbol-search").addEventListener("input", async (event) => {
-    await searchSymbols(event.target.value);
-  });
   document.getElementById("symbol-search").addEventListener("keydown", async (event) => {
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      if (!appState.searchResults.length) {
-        return;
-      }
-      appState.searchActiveIndex = Math.min(appState.searchActiveIndex + 1, appState.searchResults.length - 1);
-      renderSuggestions();
-      return;
-    }
-    if (event.key === "ArrowUp") {
-      event.preventDefault();
-      if (!appState.searchResults.length) {
-        return;
-      }
-      appState.searchActiveIndex = Math.max(appState.searchActiveIndex - 1, 0);
-      renderSuggestions();
-      return;
-    }
-    if (event.key === "Escape") {
-      hideSuggestions();
-      return;
-    }
     if (event.key !== "Enter") {
       return;
     }
     event.preventDefault();
-    if (appState.searchResults.length && appState.searchActiveIndex >= 0) {
-      await selectSuggestion(appState.searchResults[appState.searchActiveIndex]);
-      return;
-    }
-    await handleAddWatchlist();
+    await selectSymbolFromInput();
   });
-  document.getElementById("symbol-suggestions").addEventListener("click", async (event) => {
-    const button = event.target.closest("[data-suggestion-index]");
-    if (!button) {
-      return;
+  document.getElementById("add-watchlist-button").addEventListener("click", () => addWatchlist());
+  document.getElementById("watchlist-symbol").addEventListener("keydown", async (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      await addWatchlist();
     }
-    const item = appState.searchResults[Number(button.dataset.suggestionIndex)];
-    if (!item) {
-      return;
-    }
-    await selectSuggestion(item);
   });
-  document.addEventListener("click", (event) => {
-    if (event.target.closest(".search-combobox")) {
-      return;
+  document.querySelectorAll("[data-trade-side]").forEach((button) => {
+    button.addEventListener("click", () => submitTrade(button.dataset.tradeSide));
+  });
+  document.getElementById("page-content").addEventListener("click", async (event) => {
+    const saveAccount = event.target.closest("#save-account-profile");
+    if (saveAccount) {
+      await saveAccountProfile();
     }
-    hideSuggestions();
   });
 }
 
-async function boot() {
-  await hydrateWorkspace();
-  await hydrateMarketOverview();
-  if (data.watchlist.length > 0) {
-    appState.selectedSymbol = data.watchlist[0].symbol;
-    await hydrateRealBars(appState.selectedSymbol);
-  } else {
-    appState.selectedSymbol = "SH000001";
-    await hydrateRealBars("SH000001");
-  }
-  render();
-  attachEvents();
-}
-
-boot();
+attachEvents();
+loadDashboard();

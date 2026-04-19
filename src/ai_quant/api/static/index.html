@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI Quant Trade Desk</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-mark">AQ</div>
+          <div>
+            <p class="eyebrow eyebrow-light">Personal AI Quant</p>
+            <h1>Trade Desk</h1>
+          </div>
+        </div>
+
+        <nav class="side-card">
+          <p class="eyebrow eyebrow-light">Menu</p>
+          <div class="sidebar-menu">
+            <button class="sidebar-menu-item active" data-nav="watchlist" type="button">自选股</button>
+            <button class="sidebar-menu-item" data-nav="strategies" type="button">策略</button>
+            <button class="sidebar-menu-item" data-nav="positions" type="button">持仓股</button>
+            <button class="sidebar-menu-item" data-nav="indices" type="button">指数监控</button>
+          </div>
+        </nav>
+      </aside>
+
+      <main class="main-shell">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">Quant Terminal</p>
+            <h2>量化交易平台 Dashboard</h2>
+          </div>
+          <div class="top-actions">
+            <div class="search-combobox">
+              <label class="search-box" for="symbol-search">
+                <span>+</span>
+                <input id="symbol-search" type="text" placeholder="添加股票，例如 600118 或 中国卫星" autocomplete="off" />
+              </label>
+              <div class="search-suggestions" id="symbol-suggestions" hidden></div>
+            </div>
+            <button class="action-button primary" id="add-symbol-button" type="button">添加自选</button>
+          </div>
+        </header>
+
+        <section class="market-strip" id="market-strip"></section>
+
+        <section class="workspace">
+          <article class="panel watchlist-panel">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow" id="side-panel-eyebrow">Watchlist</p>
+                <h3 id="side-panel-title">自选股</h3>
+              </div>
+            </div>
+            <div class="watchlist" id="watchlist"></div>
+          </article>
+
+          <article class="panel chart-panel">
+            <div class="chart-header">
+              <div>
+                <p class="eyebrow">Main Chart</p>
+                <h3 id="selected-symbol-name">中国卫星 · 600118</h3>
+              </div>
+              <div class="chart-header-right">
+                <span class="exchange-badge" id="selected-exchange">SSE</span>
+                <strong class="headline-price" id="selected-price">¥0.00</strong>
+                <span class="headline-change" id="selected-change">+0.00%</span>
+              </div>
+            </div>
+
+            <div class="chart-metrics" id="chart-metrics"></div>
+
+            <div class="chart-toolbar">
+              <div class="chart-period-tabs" id="chart-period-tabs">
+                <button class="period-button active" data-period="time" type="button">分时</button>
+                <button class="period-button" data-period="day" type="button">日K</button>
+                <button class="period-button" data-period="week" type="button">周K</button>
+                <button class="period-button" data-period="month" type="button">月K</button>
+              </div>
+              <div class="chart-zoom-controls" id="chart-zoom-controls">
+                <span class="zoom-indicator" id="chart-zoom-indicator">显示 18 条</span>
+                <button class="zoom-button" data-zoom-action="out" type="button">缩小</button>
+                <button class="zoom-button" data-zoom-action="in" type="button">放大</button>
+                <button class="zoom-button" data-zoom-action="reset" type="button">复位</button>
+              </div>
+            </div>
+
+            <div class="chart-frame">
+              <svg id="candles-chart" viewBox="0 0 960 420" preserveAspectRatio="none"></svg>
+              <div class="chart-empty-state" id="chart-empty-state" hidden>暂无真实 K 线数据</div>
+              <div class="chart-tooltip" id="chart-tooltip" hidden></div>
+            </div>
+            <div class="volume-frame">
+              <svg id="volume-chart" viewBox="0 0 960 120" preserveAspectRatio="none"></svg>
+            </div>
+          </article>
+
+        </section>
+
+        <section class="panel bottom-panel">
+          <div class="tabs" id="bottom-tabs">
+            <button class="tab-button active" data-tab="positions" type="button">持仓</button>
+            <button class="tab-button" data-tab="orders" type="button">委托</button>
+            <button class="tab-button" data-tab="strategies" type="button">策略</button>
+            <button class="tab-button" data-tab="news" type="button">资讯</button>
+          </div>
+
+          <div class="tab-panels">
+            <section class="tab-panel active" id="tab-positions">
+              <div class="panel-header">
+                <div>
+                  <p class="eyebrow">Positions</p>
+                  <h3>当前持仓</h3>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>股票</th>
+                      <th>数量</th>
+                      <th>成本</th>
+                      <th>现价</th>
+                      <th>盈亏</th>
+                    </tr>
+                  </thead>
+                  <tbody id="positions-body"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="tab-panel" id="tab-orders">
+              <div class="panel-header">
+                <div>
+                  <p class="eyebrow">Orders</p>
+                  <h3>委托与成交</h3>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>时间</th>
+                      <th>股票</th>
+                      <th>方向</th>
+                      <th>数量</th>
+                      <th>状态</th>
+                    </tr>
+                  </thead>
+                  <tbody id="orders-body"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="tab-panel" id="tab-strategies">
+              <div class="panel-header">
+                <div>
+                  <p class="eyebrow">Strategies</p>
+                  <h3>策略池</h3>
+                </div>
+              </div>
+              <div class="strategy-grid" id="strategy-list"></div>
+            </section>
+
+            <section class="tab-panel" id="tab-news">
+              <div class="panel-header">
+                <div>
+                  <p class="eyebrow">News</p>
+                  <h3>资讯与 AI 摘要</h3>
+                </div>
+              </div>
+              <div class="news-layout">
+                <div class="news-list" id="news-list"></div>
+                <aside class="assistant-box">
+                  <p class="eyebrow">AI Assistant</p>
+                  <p id="assistant-summary"></p>
+                  <ul id="assistant-list"></ul>
+                  <div class="risk-note" id="risk-box"></div>
+                </aside>
+              </div>
+            </section>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>
